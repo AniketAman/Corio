@@ -11,6 +11,7 @@ import { ResizablePanel } from './components/ResizablePanel';
 import { TooltipProvider } from './components/ui/tooltip';
 import { ToastProvider } from './components/ToastProvider';
 import { SettingsModal } from './components/SettingsModal';
+import { SettingsProvider } from './hooks/useSettings';
 
 function ErrorBanner() {
   const { error, setError } = useReview();
@@ -131,14 +132,16 @@ function MainLayout() {
 
 export function App() {
   return (
-    <ToastProvider>
-      <TooltipProvider>
-        <TabsProvider>
-          <ReviewProvider>
-            <MainLayout />
-          </ReviewProvider>
-        </TabsProvider>
-      </TooltipProvider>
-    </ToastProvider>
+    <SettingsProvider>
+      <ToastProvider>
+        <TooltipProvider>
+          <TabsProvider>
+            <ReviewProvider>
+              <MainLayout />
+            </ReviewProvider>
+          </TabsProvider>
+        </TooltipProvider>
+      </ToastProvider>
+    </SettingsProvider>
   );
 }

@@ -14,6 +14,7 @@ export function ExplanationPanel() {
   const { explanation, fileExplanations, selectedFile, loading, activePresetId, highlightedAnnotation, a2uiPayload, a2uiLoading } = useReview();
   const [viewMode, setViewMode] = useState<'file' | 'full'>('file');
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatExpanded, setChatExpanded] = useState(false);
   const [a2uiActive, setA2uiActive] = useState(true);
   const fileRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -142,30 +143,49 @@ export function ExplanationPanel() {
       {/* Collapsible chat */}
       <Collapsible open={chatOpen} onOpenChange={setChatOpen}>
         <div className="border-t border-border">
-          <CollapsibleTrigger asChild>
-            <Button
-              variant="ghost"
-              className="w-full justify-between rounded-none h-9 px-4 text-xs text-text-muted hover:text-text-primary"
-            >
-              <span className="flex items-center gap-2">
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                  <path d="M2 3.5A1.5 1.5 0 013.5 2h7A1.5 1.5 0 0112 3.5v5A1.5 1.5 0 0110.5 10H5L2 12.5V3.5z" stroke="currentColor" strokeWidth="1.2"/>
-                </svg>
-                Chat
-              </span>
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 12 12"
-                fill="none"
-                className={`transition-transform ${chatOpen ? 'rotate-180' : ''}`}
+          <div className="flex items-center">
+            <CollapsibleTrigger asChild>
+              <Button
+                variant="ghost"
+                className="flex-1 justify-between rounded-none h-9 px-4 text-xs text-text-muted hover:text-text-primary"
               >
-                <path d="M3 7.5L6 4.5L9 7.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            </Button>
-          </CollapsibleTrigger>
+                <span className="flex items-center gap-2">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                    <path d="M2 3.5A1.5 1.5 0 013.5 2h7A1.5 1.5 0 0112 3.5v5A1.5 1.5 0 0110.5 10H5L2 12.5V3.5z" stroke="currentColor" strokeWidth="1.2"/>
+                  </svg>
+                  Chat
+                </span>
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  className={`transition-transform ${chatOpen ? 'rotate-180' : ''}`}
+                >
+                  <path d="M3 7.5L6 4.5L9 7.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              </Button>
+            </CollapsibleTrigger>
+            {chatOpen && (
+              <Button
+                variant="ghost"
+                onClick={() => setChatExpanded((v) => !v)}
+                title={chatExpanded ? 'Collapse chat' : 'Expand chat'}
+                aria-label={chatExpanded ? 'Collapse chat' : 'Expand chat'}
+                className="rounded-none h-9 px-3 text-text-muted hover:text-text-primary"
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  {chatExpanded ? (
+                    <path d="M2 5h3V2M12 9H9v3M5 5L2 2M9 9l3 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                  ) : (
+                    <path d="M8.5 2H12v3.5M5.5 12H2V8.5M12 2L8 6M2 12l4-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                  )}
+                </svg>
+              </Button>
+            )}
+          </div>
           <CollapsibleContent>
-            <div className="h-[300px] border-t border-border-subtle">
+            <div className={`${chatExpanded ? 'h-[70vh]' : 'h-[300px]'} border-t border-border-subtle transition-[height]`}>
               <ChatPanel />
             </div>
           </CollapsibleContent>

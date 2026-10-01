@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
-import { PRMetadata } from '../hooks/useTauriApi';
+import { PRMetadata, tauriApi } from '../hooks/useTauriApi';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -55,6 +55,7 @@ interface TabsContextType {
   closeTab: (id: string) => void;
   setActiveTab: (id: string) => void;
   updateTab: (id: string, updates: Partial<TabState>) => void;
+  appendChatMessage: (id: string, msg: ChatMessage) => void;
 }
 
 const TabsContext = createContext<TabsContextType | undefined>(undefined);
@@ -105,7 +106,24 @@ export const TabsProvider = ({ children }: { children: ReactNode }) => {
     return newId;
   }, []);
 
+  // Functional update: callers may hold a stale closure (e.g. a streaming
+  // reply finishing after the user message was added), so never rebuild the
+  // history from a captured copy.
+  const appendChatMessage = useCallback((id: string, msg: ChatMessage) => {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === id ? { ...tab, chatHistory: [...tab.chatHistory, msg] } : tab
+      )
+    );
+  }, []);
+
   const closeTab = useCallback((id: string) => {
+    // Best-effort: drop the worktree the chat (or review) left behind.
+    const closing = tabs.find((tab) => tab.id === id);
+    if (closing?.worktreePath && closing.repoPath) {
+      tauriApi.removeWorktree(closing.repoPath, closing.worktreePath).catch(() => {});
+    }
+
     setTabs((prev) => {
       const newTabs = prev.filter((tab) => tab.id !== id);
 
@@ -127,7 +145,7 @@ export const TabsProvider = ({ children }: { children: ReactNode }) => {
 
       return newTabs;
     });
-  }, [activeTabId]);
+  }, [activeTabId, tabs]);
 
   const setActiveTab = useCallback((id: string) => {
     setActiveTabId(id);
@@ -153,6 +171,7 @@ export const TabsProvider = ({ children }: { children: ReactNode }) => {
         closeTab,
         setActiveTab,
         updateTab,
+        appendChatMessage,
       }}
     >
       {children}

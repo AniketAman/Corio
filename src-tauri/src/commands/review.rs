@@ -1,16 +1,33 @@
+use crate::commands::config::Provider;
+use crate::commands::github::{PRMetadata, PRReviewComment};
+use crate::commands::presets::Preset;
+use crate::commands::provider::{build_review_process, normalize_output_line, NormalizedOutput};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
-use std::process::{Command, Stdio};
-use std::io::{BufRead, BufReader, Write};
-use crate::commands::github::PRMetadata;
-use crate::commands::presets::Preset;
 
-fn build_review_prompt(
-    pr: &PRMetadata,
-    diff: &str,
-    preset: &Preset,
-    repo_mode: bool,
-) -> String {
+fn existing_comments_section(comments: &[PRReviewComment]) -> String {
+    if comments.is_empty() {
+        return String::new();
+    }
+    let list = comments
+        .iter()
+        .map(|c| {
+            let body = c.body.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("- {}:{} (@{}): {}", c.path, c.line, c.author, body)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "\n## Existing Review Comments\n\nOther reviewers already commented on this PR:\n\n{}\n\n\
+Do NOT repeat these. If a finding matches an existing comment (same file, same issue), do not write a new finding. \
+Instead write one line: `+1 @author on path:line — <one short sentence on how to address it>`. Only report findings that are new.\n\n",
+        list
+    )
+}
+
+fn build_review_prompt(pr: &PRMetadata, diff: &str, preset: &Preset, repo_mode: bool) -> String {
     let file_instructions = if preset.parse_file_markers {
         pr.files
             .iter()
@@ -38,26 +55,41 @@ fn build_review_prompt(
         ""
     };
 
-    let result = preset.template
+    let result = preset
+        .template
         .replace("{{repoContext}}", repo_context)
         .replace("{{title}}", &pr.title)
         .replace("{{author}}", &pr.author)
         .replace("{{fileCount}}", &pr.files.len().to_string())
         .replace("{{additions}}", &pr.additions.to_string())
         .replace("{{deletions}}", &pr.deletions.to_string())
-        .replace("{{body}}", if pr.body.is_empty() { "(No description provided)" } else { &pr.body })
+        .replace(
+            "{{body}}",
+            if pr.body.is_empty() {
+                "(No description provided)"
+            } else {
+                &pr.body
+            },
+        )
         .replace("{{diff}}", diff)
         .replace("{{fileInstructions}}", &file_instructions)
         .replace("{{repoToolHint}}", repo_tool_hint);
 
-    format!("{}\n{}", result, crate::commands::presets::reviewer_discipline())
+    format!(
+        "{}\n{}{}",
+        result,
+        existing_comments_section(&pr.existing_comments),
+        crate::commands::presets::reviewer_discipline()
+    )
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn start_review(
     app: AppHandle,
     pr: PRMetadata,
     diff: String,
+    provider: Provider,
     model: String,
     preset_id: String,
     worktree_path: Option<String>,
@@ -74,37 +106,37 @@ pub async fn start_review(
     let repo_mode = worktree_path.is_some();
     let prompt = build_review_prompt(&pr, &diff, &preset, repo_mode);
 
-    // Build claude CLI args
-    let mut args = vec![
-        "-p".to_string(),
-        "--model".to_string(),
-        model,
-        "--output-format".to_string(),
-        "stream-json".to_string(),
-        "--verbose".to_string(),
-    ];
-
-    if repo_mode {
-        args.push("--allowedTools".to_string());
-        args.push("Read,Glob,Grep,mcp__codegraph__codegraph_explore".to_string());
-    }
+    let process = build_review_process(provider, &model, repo_mode);
 
     // Ensure PATH includes common locations for claude CLI
     let path_env = std::env::var("PATH").unwrap_or_default();
     let home = std::env::var("HOME").unwrap_or_default();
-    let extended_path = format!("{}/.superset/bin:{}/.local/bin:{}/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:{}", home, home, home, path_env);
+    let extended_path = format!(
+        "{}/.superset/bin:{}/.local/bin:{}/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:{}",
+        home, home, home, path_env
+    );
 
-    let mut cmd = Command::new("claude");
-    cmd.args(&args)
+    let mut cmd = Command::new(process.program);
+    cmd.args(&process.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("PATH", &extended_path)
         .env("HOME", &home);
 
-    for key in &["CLAUDE_CODE_USE_BEDROCK", "AWS_PROFILE", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "ANTHROPIC_API_KEY"] {
-        if let Ok(val) = std::env::var(key) {
-            cmd.env(key, val);
+    if provider == Provider::Claude {
+        for key in &[
+            "CLAUDE_CODE_USE_BEDROCK",
+            "AWS_PROFILE",
+            "AWS_REGION",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
+            "ANTHROPIC_API_KEY",
+        ] {
+            if let Ok(val) = std::env::var(key) {
+                cmd.env(key, val);
+            }
         }
     }
 
@@ -112,27 +144,31 @@ pub async fn start_review(
         cmd.current_dir(cwd);
     }
 
-    let mut child = cmd.spawn()
-        .map_err(|e| format!("Failed to spawn claude: {}. PATH={}", e, extended_path))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        format!(
+            "Failed to spawn {}: {}. PATH={}",
+            process.program, e, extended_path
+        )
+    })?;
 
     // Write prompt to stdin then close it
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(prompt.as_bytes())
+        stdin
+            .write_all(prompt.as_bytes())
             .map_err(|e| format!("Failed to write prompt: {}", e))?;
         // stdin drops here, closing it
     }
 
-    let stdout = child.stdout.take()
+    let stdout = child
+        .stdout
+        .take()
         .ok_or_else(|| "Failed to capture stdout".to_string())?;
 
     let stderr = child.stderr.take();
 
     // Shared session_id across threads
-    let session_id = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let session_id_clone = session_id.clone();
-
     // Drain stderr in a separate thread to prevent pipe buffer deadlock
-    let stderr_handle = stderr.map(|se| {
+    let _stderr_handle = stderr.map(|se| {
         std::thread::spawn(move || {
             let reader = BufReader::new(se);
             let mut output = String::new();
@@ -163,44 +199,32 @@ pub async fn start_review(
 
             // Non-JSON lines from claude (errors, login prompts) — emit as chunks so user sees them
             if !line.starts_with('{') {
-                let _ = app_clone.emit("review-chunk", serde_json::json!({ "tabId": tab_id_clone, "text": line }));
+                let _ = app_clone.emit(
+                    "review-chunk",
+                    serde_json::json!({ "tabId": tab_id_clone, "text": line }),
+                );
                 continue;
             }
 
-            if let Ok(data) = serde_json::from_str::<serde_json::Value>(&line) {
-                // Extract session ID from system init event
-                if data["type"] == "system" && data["subtype"] == "init" {
-                    if let Some(sid) = data["session_id"].as_str() {
-                        let mut session = session_id_clone.lock().unwrap();
-                        *session = sid.to_string();
-                        let _ = app_clone.emit("review-session-id", serde_json::json!({ "tabId": tab_id_clone, "sessionId": sid }));
+            for output in normalize_output_line(provider, &line) {
+                match output {
+                    NormalizedOutput::Chunk(text) => {
+                        let _ = app_clone.emit(
+                            "review-chunk",
+                            serde_json::json!({ "tabId": tab_id_clone, "text": text }),
+                        );
                     }
-                }
-
-                // Extract text from complete assistant messages
-                if data["type"] == "assistant" {
-                    if let Some(content) = data["message"]["content"].as_array() {
-                        for block in content {
-                            if block["type"] == "text" {
-                                if let Some(text) = block["text"].as_str() {
-                                    let _ = app_clone.emit("review-chunk", serde_json::json!({ "tabId": tab_id_clone, "text": text }));
-                                }
-                            }
-                        }
+                    NormalizedOutput::SessionId(session_id) => {
+                        let _ = app_clone.emit(
+                            "review-session-id",
+                            serde_json::json!({ "tabId": tab_id_clone, "sessionId": session_id }),
+                        );
                     }
-                }
-
-                // Handle streaming content_block_delta events
-                if data["type"] == "content_block_delta" {
-                    if let Some(text) = data["delta"]["text"].as_str() {
-                        let _ = app_clone.emit("review-chunk", serde_json::json!({ "tabId": tab_id_clone, "text": text }));
-                    }
-                }
-
-                // Final result event carries the total cost for the run
-                if data["type"] == "result" {
-                    if let Some(cost) = data["total_cost_usd"].as_f64() {
-                        let _ = app_clone.emit("review-cost", serde_json::json!({ "tabId": tab_id_clone, "costUsd": cost }));
+                    NormalizedOutput::Cost(cost) => {
+                        let _ = app_clone.emit(
+                            "review-cost",
+                            serde_json::json!({ "tabId": tab_id_clone, "costUsd": cost }),
+                        );
                     }
                 }
             }
@@ -208,10 +232,14 @@ pub async fn start_review(
 
         // Wait for the claude process to finish
         let _ = child.wait();
-        let _ = app_clone.emit("review-complete", serde_json::json!({ "tabId": tab_id_clone }));
+        let _ = app_clone.emit(
+            "review-complete",
+            serde_json::json!({ "tabId": tab_id_clone }),
+        );
 
         // Task 19: Send native notification when review is complete
-        let _ = app_clone.notification()
+        let _ = app_clone
+            .notification()
             .builder()
             .title("Review Complete")
             .body("Your PR review is ready")
@@ -221,4 +249,66 @@ pub async fn start_review(
     // Return immediately — session ID is delivered via the review-session-id event
     // The frontend listens for this event and updates sessionId in context
     Ok(String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::config::Provider;
+    use crate::commands::provider::{
+        build_review_process, normalize_output_line, NormalizedOutput,
+    };
+
+    #[test]
+    fn codex_review_process_uses_json_model_and_stdin_prompt() {
+        let process = build_review_process(Provider::Codex, "openai.gpt-5.6-terra", true);
+
+        assert_eq!(process.program, "codex");
+        assert_eq!(
+            process.args,
+            vec![
+                "exec",
+                "--json",
+                "--model",
+                "openai.gpt-5.6-terra",
+                "--sandbox",
+                "read-only",
+                "--skip-git-repo-check",
+                "-",
+            ]
+        );
+    }
+
+    #[test]
+    fn codex_jsonl_normalizes_thread_message_and_usage_events() {
+        assert_eq!(
+            normalize_output_line(
+                Provider::Codex,
+                r#"{"type":"thread.started","thread_id":"thread-123"}"#,
+            ),
+            vec![NormalizedOutput::SessionId("thread-123".to_string())],
+        );
+        assert_eq!(
+            normalize_output_line(
+                Provider::Codex,
+                r#"{"type":"item.completed","item":{"type":"agent_message","text":"Review finding"}}"#,
+            ),
+            vec![NormalizedOutput::Chunk("Review finding".to_string())],
+        );
+        assert_eq!(
+            normalize_output_line(
+                Provider::Codex,
+                r#"{"type":"turn.completed","usage":{"input_tokens":40,"output_tokens":2}}"#,
+            ),
+            Vec::<NormalizedOutput>::new(),
+        );
+        assert_eq!(
+            normalize_output_line(
+                Provider::Codex,
+                r#"{"type":"error","message":"Codex authentication required"}"#,
+            ),
+            vec![NormalizedOutput::Chunk(
+                "Codex authentication required".to_string()
+            )],
+        );
+    }
 }

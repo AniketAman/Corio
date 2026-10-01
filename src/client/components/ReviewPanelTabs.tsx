@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ExplanationPanel } from './ExplanationPanel';
 import { ReviewActionsPanel } from './ReviewActionsPanel';
+import { PRDescriptionPanel } from './PRDescriptionPanel';
 import { useReview } from '../context/ReviewContext';
 
-type PanelTab = 'review' | 'actions';
+type PanelTab = 'review' | 'actions' | 'description';
 
 export function ReviewPanelTabs() {
   const [activeTab, setActiveTab] = useState<PanelTab>('review');
@@ -40,6 +41,16 @@ export function ReviewPanelTabs() {
             </span>
           )}
         </button>
+        <button
+          onClick={() => setActiveTab('description')}
+          className={`flex-1 px-3 py-2 text-[12px] font-medium transition-colors border-b-2 -mb-px ${
+            activeTab === 'description'
+              ? 'border-accent text-accent'
+              : 'border-transparent text-text-muted hover:text-text-secondary'
+          }`}
+        >
+          Description
+        </button>
       </div>
 
       {/* Panel content — both stay mounted to preserve state */}
@@ -49,6 +60,9 @@ export function ReviewPanelTabs() {
         </div>
         <div className={activeTab === 'actions' ? 'h-full' : 'hidden'}>
           <ReviewActionsPanel />
+        </div>
+        <div className={activeTab === 'description' ? 'h-full' : 'hidden'}>
+          <PRDescriptionPanel />
         </div>
       </div>
     </div>

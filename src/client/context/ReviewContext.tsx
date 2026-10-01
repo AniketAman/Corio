@@ -3,7 +3,7 @@ import { UnlistenFn } from '@tauri-apps/api/event';
 import { tauriApi, PRMetadata, Preset } from '../hooks/useTauriApi';
 import { RepoPathPicker } from '../components/RepoPathPicker';
 import { useTabs, ChatMessage, PendingComment, PendingReview } from './TabsContext';
-import { useSettings } from '../hooks/useSettings';
+import { getFullModelId, useSettings } from '../hooks/useSettings';
 import { useToast } from '../components/ToastProvider';
 import { parseDiffLines } from '../utils/diffHunks';
 
@@ -58,9 +58,10 @@ interface ReviewContextType {
 const ReviewContext = createContext<ReviewContextType | undefined>(undefined);
 
 export function ReviewProvider({ children }: { children: ReactNode }) {
-  const { activeTabId, activeTab, updateTab } = useTabs();
+  const { activeTabId, activeTab, updateTab, appendChatMessage } = useTabs();
   const { settings } = useSettings();
   const { toast } = useToast();
+  const fullModelId = getFullModelId(settings.model);
 
   // Global state (not per-tab)
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -121,8 +122,8 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   }, [activeTabId, updateTab]);
 
   const addChatMessage = useCallback((msg: ChatMessage) => {
-    updateTab(activeTabId, { chatHistory: [...activeTab.chatHistory, msg] });
-  }, [activeTabId, activeTab.chatHistory, updateTab]);
+    appendChatMessage(activeTabId, msg);
+  }, [activeTabId, appendChatMessage]);
 
   const setLoading = useCallback((l: boolean) => {
     updateTab(activeTabId, { loading: l });
@@ -241,7 +242,13 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       // 2. Check cache (unless bypassed)
       if (!skipCacheRef.current) {
         const cached = await tauriApi.getCachedReview(
-          pr.owner, pr.repo, pr.number, presetId, pr.headSha
+          pr.owner,
+          pr.repo,
+          pr.number,
+          presetId,
+          pr.headSha,
+          settings.provider,
+          fullModelId
         );
 
         if (cached) {
@@ -335,8 +342,15 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       });
 
       // 6. Start review
-      const model = settings.model;
-      await tauriApi.startReview(tabId, pr, diff, model, presetId, worktreePath);
+      await tauriApi.startReview(
+        tabId,
+        pr,
+        diff,
+        settings.provider,
+        fullModelId,
+        presetId,
+        worktreePath
+      );
 
       // 7. Wait for review-complete event
       await completePromise;
@@ -352,7 +366,15 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       // 9. Save to cache
       try {
         await tauriApi.saveCachedReview(
-          pr.owner, pr.repo, pr.number, presetId, pr.headSha, explanationText, pr
+          pr.owner,
+          pr.repo,
+          pr.number,
+          presetId,
+          pr.headSha,
+          settings.provider,
+          fullModelId,
+          explanationText,
+          pr
         );
       } catch {
         // Cache save failure is non-critical
@@ -409,7 +431,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     } finally {
       updateTab(tabId, { loading: false });
     }
-  }, [activeTabId, activeTab, updateTab, parseFileMarkers, parseAnnotations]);
+  }, [activeTabId, activeTab, settings, updateTab, parseFileMarkers, parseAnnotations]);
 
   const forceReReview = useCallback(() => {
     const url = activeTab.prUrl;

@@ -21,6 +21,10 @@ export interface PRMetadata {
   additions: number;
   deletions: number;
   files: PRFile[];
+  reviewers?: string[];
+  approvers?: string[];
+  changesRequesters?: string[];
+  existingComments?: { path: string; line: number; body: string; author: string }[];
 }
 
 export interface CachedReview {
@@ -42,6 +46,7 @@ export interface Preset {
 export interface Config {
   repos: Record<string, string>;
   defaults: {
+    provider?: 'claude' | 'codex';
     model: string;
     preset: string;
     notifications_enabled: boolean;
@@ -71,21 +76,50 @@ export const tauriApi = {
   // Worktree
   createWorktree: (repoPath: string, repoName: string, prNumber: number, branch: string) =>
     invoke<string>('create_worktree', { repoPath, repoName, prNumber, branch }),
+  ensureWorktree: (repoPath: string, repoName: string, prNumber: number, branch: string, headSha: string) =>
+    invoke<string>('ensure_worktree', { repoPath, repoName, prNumber, branch, headSha }),
   removeWorktree: (repoPath: string, worktreePath: string) =>
     invoke<void>('remove_worktree', { repoPath, worktreePath }),
 
   // Cache
-  getCachedReview: (owner: string, repo: string, number: number, preset: string, sha: string) =>
-    invoke<CachedReview | null>('get_cached_review', { owner, repo, number, preset, sha }),
+  getCachedReview: (
+    owner: string,
+    repo: string,
+    number: number,
+    preset: string,
+    sha: string,
+    provider: 'claude' | 'codex',
+    model: string
+  ) => invoke<CachedReview | null>('get_cached_review', {
+    owner,
+    repo,
+    number,
+    preset,
+    sha,
+    provider,
+    model,
+  }),
   saveCachedReview: (
     owner: string,
     repo: string,
     number: number,
     preset: string,
     sha: string,
+    provider: 'claude' | 'codex',
+    model: string,
     reviewText: string,
     prMetadata: PRMetadata
-  ) => invoke<void>('save_cached_review', { owner, repo, number, preset, sha, reviewText, prMetadata }),
+  ) => invoke<void>('save_cached_review', {
+    owner,
+    repo,
+    number,
+    preset,
+    sha,
+    provider,
+    model,
+    reviewText,
+    prMetadata,
+  }),
 
   // Presets
   getAllPresets: () => invoke<Preset[]>('get_all_presets'),
@@ -97,19 +131,31 @@ export const tauriApi = {
     tabId: string,
     pr: PRMetadata,
     diff: string,
+    provider: 'claude' | 'codex',
     model: string,
     presetId: string,
     worktreePath: string | null
-  ) => invoke<string>('start_review', { tabId, pr, diff, model, presetId, worktreePath }),
+  ) => invoke<string>('start_review', { tabId, pr, diff, provider, model, presetId, worktreePath }),
 
   // Chat
   sendChatMessage: (
     tabId: string,
     question: string,
     sessionId: string,
+    provider: 'claude' | 'codex',
     model: string,
     worktreePath: string | null
-  ) => invoke<void>('send_chat_message', { tabId, question, sessionId, model, worktreePath }),
+  ) => invoke<void>('send_chat_message', { tabId, question, sessionId, provider, model, worktreePath }),
+
+  startChatSession: (
+    tabId: string,
+    pr: PRMetadata,
+    diff: string,
+    reviewText: string,
+    provider: 'claude' | 'codex',
+    model: string,
+    worktreePath: string | null
+  ) => invoke<void>('start_chat_session', { tabId, pr, diff, reviewText, provider, model, worktreePath }),
 
   // A2UI
   convertToA2UI: (reviewText: string) =>

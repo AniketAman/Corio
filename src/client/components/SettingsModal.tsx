@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useReview } from '../context/ReviewContext';
-import { useSettings, ModelId } from '../hooks/useSettings';
+import { PROVIDER_MODELS, ProviderId, useSettings } from '../hooks/useSettings';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from './ui/dialog';
 import { PresetManager } from './PresetManager';
 
@@ -11,10 +11,9 @@ interface SettingsModalProps {
 
 type SettingsTab = 'general' | 'presets' | 'notifications';
 
-const MODELS: { id: ModelId; label: string; subtitle: string }[] = [
-  { id: 'opus', label: 'Opus', subtitle: 'Most capable' },
-  { id: 'sonnet', label: 'Sonnet', subtitle: 'Balanced' },
-  { id: 'haiku', label: 'Haiku', subtitle: 'Fast' },
+const PROVIDERS: { id: ProviderId; label: string }[] = [
+  { id: 'claude', label: 'Claude' },
+  { id: 'codex', label: 'Codex' },
 ];
 
 function GeneralTab() {
@@ -25,10 +24,34 @@ function GeneralTab() {
     <div className="space-y-6 p-5">
       <div>
         <label className="text-[11px] font-medium text-text-muted uppercase tracking-wider block mb-2">
+          Provider
+        </label>
+        <div className="flex gap-2">
+          {PROVIDERS.map(provider => (
+            <button
+              key={provider.id}
+              onClick={() => updateSettings({
+                provider: provider.id,
+                model: PROVIDER_MODELS[provider.id][1].id,
+              })}
+              className={`flex-1 py-2 px-3 rounded-[var(--radius-sm)] text-[13px] font-semibold transition-all ${
+                settings.provider === provider.id
+                  ? 'border-2 border-accent bg-accent-subtle text-text-primary'
+                  : 'border border-border hover:border-border/80 text-text-secondary'
+              }`}
+            >
+              {provider.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="text-[11px] font-medium text-text-muted uppercase tracking-wider block mb-2">
           Review Model
         </label>
         <div className="flex gap-2">
-          {MODELS.map(m => (
+          {PROVIDER_MODELS[settings.provider].map(m => (
             <button
               key={m.id}
               onClick={() => updateSettings({ model: m.id })}

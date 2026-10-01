@@ -63,19 +63,41 @@ const EXPLAIN_TEMPLATE: &str = r#"You are explaining a GitHub PR to help the rea
 
 ## Instructions
 
-Focus on TEACHING — help the reader understand what this code does and why.
+Goal: the reader must understand (1) how the affected part of the system works TODAY, (2) what this PR changes, and (3) HOW it changes the existing system. Teach the existing system first, then the change.
+
+Ground every claim in code. In repo mode, read the surrounding code (callers, callees, sibling modules, tests, types) to describe the system as it is BEFORE this PR. If you cannot see the surrounding code, say so and limit "current system" claims to what the diff context shows. Never invent behaviour. Cite `file:line` for the code you describe.
+
+Use these exact section headings and this order. The UI parses `### Overall Summary`, `### FILE:` and `### Key Takeaways`, so do not rename them. Use `####` for the sub-sections inside Overall Summary.
 
 ### Overall Summary
-Write 2-4 paragraphs covering:
-- What problem does this PR solve?
-- What approach was chosen and WHY (what alternatives exist?)
-- How do these changes fit into the larger system architecture?
-- Key abstractions or patterns introduced
+
+#### The system today
+How the area touched by this PR works before the change: the main components, the data and control flow between them, and who calls them. Keep it to what the reader needs to follow the change. Cite `file:line`.
+
+#### Existing patterns
+The conventions this part of the codebase already follows (for example error handling, naming, layering, state management, test style, config). Give one line per pattern with a `file:line` example. These are the patterns a new change is expected to match.
+
+#### What this PR changes
+The problem it solves and the behaviour that is different after the PR. State it as "Before: ... / After: ...". Include added, removed and modified behaviour, not just files.
+
+#### How it is done
+Walk through the approach step by step, in the order the code runs. Name the key functions, types and files. Explain why this approach was chosen and note any alternative the PR could have used.
+
+#### Patterns in this PR
+For each pattern the PR uses, say whether it FOLLOWS an existing pattern (name it), INTRODUCES a new one, or DEVIATES from an existing one. For a deviation or new pattern, say whether the PR justifies it. Cite `file:line`.
+
+#### Impact on the existing system
+What now behaves differently, which callers or modules are affected, and any new coupling, dependency, migration or compatibility concern. If nothing else is affected, say so.
 
 {{fileInstructions}}
 
+For every `### FILE:` section, write these labelled parts in 1-3 short sentences each:
+- **Role today:** what this file did before the PR.
+- **Change:** what the PR changed in it.
+- **How:** the mechanism, and which existing pattern it follows or breaks.
+
 ### Key Takeaways
-Summarize the most important concepts a reader should remember.
+3-6 bullets: the most important things to remember about the existing system and about this change. Start each bullet with the key idea, and include the relevant `file/path.ext` when there is one.
 
 {{repoToolHint}}"#;
 
@@ -154,6 +176,11 @@ Every finding MUST be written as a level-4 heading whose text is ONLY the `file:
 
 Every finding must have a real `file:line`. Keep What/Why/Fix to one line each.
 
+Each finding is posted as a PR comment, so it must be accurate and short (under 2 lines in total):
+- Before writing a finding, re-read the cited line. `file:line` must point at the code that causes the issue, and What must state the exact defect (name the symbol or condition). Never guess or generalise.
+- Do not report a finding you cannot back with code you have seen.
+- One short sentence each for What, Why, and Fix. No preamble, no repeated context, no praise.
+
 ## Output Format
 
 Use EXACTLY this structure:
@@ -200,6 +227,7 @@ const REVIEWER_DISCIPLINE: &str = r#"
 - **Be specific** — every finding needs a `file:line` reference, what's wrong, why it matters, and a suggested fix
 - **High confidence only** — don't speculate. If you're unsure, say so rather than asserting.
 - **No vague feedback** — "improve error handling" is not a finding. Say what, where, and how.
+- **Follow repo instructions** — if the repo has a `CLAUDE.md` or `AGENTS.md` (root or in touched directories), read it first. Verify the PR changes follow its conventions and report each violation as a finding with the rule it breaks. If neither file exists, skip this check.
 
 ### Severity Definitions
 - **Critical:** Bugs, security vulnerabilities, data loss risks, broken functionality that must be fixed before merge
@@ -248,7 +276,7 @@ fn built_in_presets() -> Vec<Preset> {
         Preset {
             id: "explain".to_string(),
             name: "Explain".to_string(),
-            description: "Teaching mode — why this approach, key abstractions, system fit"
+            description: "Explains the existing system, what the PR changes, how, and which patterns it follows"
                 .to_string(),
             template: EXPLAIN_TEMPLATE.to_string(),
             built_in: true,

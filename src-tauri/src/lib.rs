@@ -36,6 +36,7 @@ pub fn run() {
             commands::config::get_repo_path,
             commands::config::save_repo_path,
             commands::worktree::create_worktree,
+            commands::worktree::ensure_worktree,
             commands::worktree::remove_worktree,
             commands::cache::get_cached_review,
             commands::cache::save_cached_review,
@@ -44,6 +45,7 @@ pub fn run() {
             commands::presets::delete_preset,
             commands::review::start_review,
             commands::chat::send_chat_message,
+            commands::chat::start_chat_session,
             commands::a2ui::convert_to_a2ui,
             commands::pr_review::submit_review,
         ])

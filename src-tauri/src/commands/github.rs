@@ -11,6 +11,15 @@ pub struct PRFile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PRReviewComment {
+    pub path: String,
+    pub line: u32,
+    pub body: String,
+    pub author: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PRMetadata {
     pub owner: String,
     pub repo: String,
@@ -24,6 +33,14 @@ pub struct PRMetadata {
     pub additions: u32,
     pub deletions: u32,
     pub files: Vec<PRFile>,
+    #[serde(default)]
+    pub reviewers: Vec<String>,
+    #[serde(default)]
+    pub approvers: Vec<String>,
+    #[serde(default)]
+    pub changes_requesters: Vec<String>,
+    #[serde(default)]
+    pub existing_comments: Vec<PRReviewComment>,
 }
 
 pub fn parse_pr_url(url: &str) -> Result<(String, String, u32), String> {
@@ -65,7 +82,7 @@ pub async fn fetch_pr_metadata(pr_url: String) -> Result<PRMetadata, String> {
             "pr", "view",
             &number_str,
             "--repo", &repo_arg,
-            "--json", "title,body,author,files,additions,deletions,baseRefName,headRefName,headRefOid"
+            "--json", "title,body,author,files,additions,deletions,baseRefName,headRefName,headRefOid,reviews"
         ],
         None
     )?;
@@ -81,13 +98,18 @@ pub async fn fetch_pr_metadata(pr_url: String) -> Result<PRMetadata, String> {
         .unwrap_or("")
         .to_string();
 
+    let author = data["author"]["login"].as_str().unwrap_or("unknown").to_string();
+    let existing_comments = fetch_existing_comments(&owner, &repo, number);
+    let reviewers = list_reviewers(&data["reviews"], &existing_comments, &author);
+    let (approvers, changes_requesters) = list_decisions(&data["reviews"], &author);
+
     Ok(PRMetadata {
         owner,
         repo,
         number,
         title: data["title"].as_str().unwrap_or("").to_string(),
         body: data["body"].as_str().unwrap_or("").to_string(),
-        author: data["author"]["login"].as_str().unwrap_or("unknown").to_string(),
+        author,
         base_ref: data["baseRefName"].as_str().unwrap_or("").to_string(),
         head_ref: data["headRefName"].as_str().unwrap_or("").to_string(),
         head_sha,
@@ -105,7 +127,62 @@ pub async fn fetch_pr_metadata(pr_url: String) -> Result<PRMetadata, String> {
                 }).collect()
             })
             .unwrap_or_default(),
+        reviewers,
+        approvers,
+        changes_requesters,
+        existing_comments,
     })
+}
+
+/// Inline review comments already on the PR. Best effort: a failure yields an
+/// empty list so the review itself is never blocked.
+fn fetch_existing_comments(owner: &str, repo: &str, number: u32) -> Vec<PRReviewComment> {
+    let endpoint = format!("repos/{}/{}/pulls/{}/comments", owner, repo, number);
+    let jq = ".[] | {path, line: (.line // .original_line), body, author: .user.login}";
+    let result = match run_command(
+        "gh",
+        &["api", &endpoint, "--paginate", "--jq", jq],
+        None,
+    ) {
+        Ok(r) if r.exit_code == 0 => r,
+        _ => return Vec::new(),
+    };
+
+    result
+        .stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter_map(|c| {
+            Some(PRReviewComment {
+                path: c["path"].as_str()?.to_string(),
+                line: c["line"].as_u64()? as u32,
+                body: c["body"].as_str()?.to_string(),
+                author: c["author"].as_str().unwrap_or("unknown").to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Distinct people who reviewed or commented, excluding the PR author
+/// (matches the reviewer list in the GitHub UI), sorted by login.
+fn list_reviewers(
+    reviews: &serde_json::Value,
+    comments: &[PRReviewComment],
+    pr_author: &str,
+) -> Vec<String> {
+    let mut people: std::collections::HashSet<String> = reviews
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|r| r["author"]["login"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    people.extend(comments.iter().map(|c| c.author.clone()));
+    people.remove(pr_author);
+    let mut list: Vec<String> = people.into_iter().collect();
+    list.sort();
+    list
 }
 
 #[tauri::command]
@@ -173,4 +250,57 @@ pub async fn fetch_file_content(
     }
 
     Ok(result.stdout)
+}
+
+/// Approvals and change requests, counted by each reviewer's latest decision
+/// (`gh` lists reviews oldest first; plain comments and pending reviews do not
+/// change a reviewer's decision).
+fn list_decisions(reviews: &serde_json::Value, pr_author: &str) -> (Vec<String>, Vec<String>) {
+    let mut latest: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for r in reviews.as_array().into_iter().flatten() {
+        let (Some(login), Some(state)) = (r["author"]["login"].as_str(), r["state"].as_str()) else {
+            continue;
+        };
+        if login == pr_author {
+            continue;
+        }
+        match state {
+            "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED" => {
+                latest.insert(login, state);
+            }
+            _ => {}
+        }
+    }
+    let pick = |wanted: &str| {
+        let mut names: Vec<String> = latest
+            .iter()
+            .filter(|(_, s)| **s == wanted)
+            .map(|(l, _)| l.to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    (pick("APPROVED"), pick("CHANGES_REQUESTED"))
+}
+
+#[cfg(test)]
+mod decision_tests {
+    use super::list_decisions;
+    use serde_json::json;
+
+    #[test]
+    fn latest_decision_wins_and_comments_do_not_override() {
+        let reviews = json!([
+            {"author": {"login": "a"}, "state": "CHANGES_REQUESTED"},
+            {"author": {"login": "a"}, "state": "APPROVED"},
+            {"author": {"login": "b"}, "state": "APPROVED"},
+            {"author": {"login": "b"}, "state": "COMMENTED"},
+            {"author": {"login": "c"}, "state": "CHANGES_REQUESTED"},
+            {"author": {"login": "me"}, "state": "APPROVED"}
+        ]);
+        assert_eq!(
+            list_decisions(&reviews, "me"),
+            (vec!["a".to_string(), "b".to_string()], vec!["c".to_string()])
+        );
+    }
 }

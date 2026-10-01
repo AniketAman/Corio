@@ -10,8 +10,14 @@ interface ExplainPresetViewProps {
   selectedFile: string | null;
 }
 
+interface SummarySection {
+  title: string;
+  body: string;
+}
+
 interface ParsedExplanation {
   overallSummary: string;
+  sections: SummarySection[];
   takeaways: { text: string; filePath?: string }[];
 }
 
@@ -21,6 +27,23 @@ function extractFilePath(text: string): string | undefined {
   const match = text.match(FILE_PATH_REGEX);
   return match ? match[1] : undefined;
 }
+
+// The summary is written as `#### Title` sub-sections. Text before the first
+// heading is kept as an untitled intro section.
+function parseSummarySections(summary: string): SummarySection[] {
+  const parts = summary.split(/^####\s+(.+)$/m);
+  const sections: SummarySection[] = [];
+  const intro = parts[0].trim();
+  if (intro) sections.push({ title: '', body: intro });
+  for (let i = 1; i < parts.length; i += 2) {
+    const body = (parts[i + 1] ?? '').trim();
+    if (body) sections.push({ title: parts[i].trim(), body });
+  }
+  return sections;
+}
+
+// Sections that describe the PR itself get the accent border.
+const CHANGE_SECTIONS = /^(what this pr changes|how it is done|patterns in this pr)/i;
 
 function parseExplanation(text: string): ParsedExplanation | null {
   const summaryMatch = text.match(/### Overall Summary\n([\s\S]*?)(?=### FILE:|### Key Takeaways|$)/i);
@@ -46,7 +69,7 @@ function parseExplanation(text: string): ParsedExplanation | null {
     }
   }
 
-  return { overallSummary, takeaways };
+  return { overallSummary, sections: parseSummarySections(overallSummary), takeaways };
 }
 
 export function ExplainPresetView({ explanation, fileExplanations, selectedFile }: ExplainPresetViewProps) {
@@ -113,15 +136,37 @@ export function ExplainPresetView({ explanation, fileExplanations, selectedFile 
         </div>
       )}
 
-      {/* Overview - overall summary */}
+      {/* Overview - overall summary, one card per sub-section */}
       {parsed.overallSummary && (
         <div>
           <h4 className="text-xs uppercase tracking-wider text-text-muted font-medium mb-2">
             Overview
           </h4>
-          <div className="prose-review leading-relaxed">
-            <ReactMarkdown>{parsed.overallSummary}</ReactMarkdown>
-          </div>
+          {parsed.sections.some(sec => sec.title) ? (
+            <div className="space-y-2">
+              {parsed.sections.map((sec, i) => (
+                <div
+                  key={i}
+                  className={`bg-surface-elevated border border-border-subtle rounded-[var(--radius)] px-3 py-2.5 ${
+                    CHANGE_SECTIONS.test(sec.title) ? 'border-l-2 border-l-accent' : ''
+                  }`}
+                >
+                  {sec.title && (
+                    <h5 className="text-[11px] uppercase tracking-wider text-text-muted font-medium mb-1.5">
+                      {sec.title}
+                    </h5>
+                  )}
+                  <div className="prose-review text-xs leading-relaxed">
+                    <ReactMarkdown>{sec.body}</ReactMarkdown>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="prose-review leading-relaxed">
+              <ReactMarkdown>{parsed.overallSummary}</ReactMarkdown>
+            </div>
+          )}
         </div>
       )}
 

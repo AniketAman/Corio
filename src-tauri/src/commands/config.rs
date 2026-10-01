@@ -1,7 +1,15 @@
+use crate::services::paths;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use crate::services::paths;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    #[default]
+    Claude,
+    Codex,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -13,6 +21,8 @@ pub struct Config {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConfigDefaults {
+    #[serde(default)]
+    pub provider: Provider,
     #[serde(default = "default_model")]
     pub model: String,
     #[serde(default = "default_preset")]
@@ -24,7 +34,7 @@ pub struct ConfigDefaults {
 }
 
 fn default_model() -> String {
-    "claude-sonnet-4-6-20250514".to_string()
+    "global.anthropic.claude-sonnet-5-5".to_string()
 }
 
 fn default_preset() -> String {
@@ -42,6 +52,7 @@ fn default_notification_sound() -> bool {
 impl Default for ConfigDefaults {
     fn default() -> Self {
         Self {
+            provider: Provider::default(),
             model: default_model(),
             preset: default_preset(),
             notifications_enabled: default_notifications_enabled(),
@@ -67,11 +78,11 @@ pub async fn load_config() -> Result<Config, String> {
         return Ok(Config::default());
     }
 
-    let content = fs::read_to_string(&config_path)
-        .map_err(|e| format!("Failed to read config: {}", e))?;
+    let content =
+        fs::read_to_string(&config_path).map_err(|e| format!("Failed to read config: {}", e))?;
 
-    let config: Config = serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse config: {}", e))?;
+    let config: Config =
+        serde_json::from_str(&content).map_err(|e| format!("Failed to parse config: {}", e))?;
 
     Ok(config)
 }
@@ -83,8 +94,7 @@ pub async fn save_config(config: Config) -> Result<(), String> {
     let content = serde_json::to_string_pretty(&config)
         .map_err(|e| format!("Failed to serialize config: {}", e))?;
 
-    fs::write(&config_path, content)
-        .map_err(|e| format!("Failed to write config: {}", e))?;
+    fs::write(&config_path, content).map_err(|e| format!("Failed to write config: {}", e))?;
 
     Ok(())
 }
@@ -109,4 +119,32 @@ pub async fn save_repo_path(owner: String, repo: String, path: String) -> Result
 
     config.repos.insert(key, path);
     save_config(config).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, Provider};
+
+    #[test]
+    fn default_model_uses_sonnet_5_bedrock_id() {
+        assert_eq!(super::default_model(), "global.anthropic.claude-sonnet-5-5");
+    }
+
+    #[test]
+    fn legacy_config_defaults_provider_to_claude() {
+        let config: Config = serde_json::from_str(
+            r#"{
+                "repos": {},
+                "defaults": {
+                    "model": "claude-sonnet-4-6-20250514",
+                    "preset": "review",
+                    "notifications_enabled": true,
+                    "notification_sound": false
+                }
+            }"#,
+        )
+        .expect("legacy configuration should deserialize");
+
+        assert_eq!(config.defaults.provider, Provider::Claude);
+    }
 }

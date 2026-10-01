@@ -1,9 +1,10 @@
-pub mod github;
-pub mod config;
-pub mod worktree;
-pub mod cache;
-pub mod presets;
-pub mod review;
-pub mod chat;
 pub mod a2ui;
+pub mod cache;
+pub mod chat;
+pub mod config;
+pub mod github;
 pub mod pr_review;
+pub mod presets;
+pub mod provider;
+pub mod review;
+pub mod worktree;

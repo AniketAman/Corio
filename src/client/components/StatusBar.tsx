@@ -1,6 +1,53 @@
 import { useReview } from '../context/ReviewContext';
 import { Badge } from './ui/badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
+import type { PRMetadata } from '../hooks/useTauriApi';
 import { useTheme } from '../hooks/useTheme';
+
+function NameTooltip({ names, empty, children }: { names: string[]; empty: string; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="cursor-default">{children}</span>
+      </TooltipTrigger>
+      <TooltipContent>
+        {names.length === 0 ? empty : names.map((n) => <div key={n}>@{n}</div>)}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function PRReviewSummary({ prData }: { prData: PRMetadata }) {
+  const reviewers = prData.reviewers ?? [];
+  const approvers = prData.approvers ?? [];
+  const changesRequesters = prData.changesRequesters ?? [];
+  const comments = prData.existingComments ?? [];
+  const commenters = [...new Set(comments.map((c) => c.author))].sort();
+
+  return (
+    <span className="text-text-muted">
+      <NameTooltip names={reviewers} empty="No reviewers yet">
+        {reviewers.length} reviewer{reviewers.length === 1 ? '' : 's'}
+      </NameTooltip>
+      {' · '}
+      <NameTooltip names={approvers} empty="No approvals yet">
+        <span className="text-success">{approvers.length} approved</span>
+      </NameTooltip>
+      {changesRequesters.length > 0 && (
+        <>
+          {' · '}
+          <NameTooltip names={changesRequesters} empty="">
+            <span className="text-danger">{changesRequesters.length} changes requested</span>
+          </NameTooltip>
+        </>
+      )}
+      {' · '}
+      <NameTooltip names={commenters} empty="No comments yet">
+        {comments.length} comment{comments.length === 1 ? '' : 's'}
+      </NameTooltip>
+    </span>
+  );
+}
 
 function ThemeToggle() {
   const { theme, setTheme } = useTheme();
@@ -57,6 +104,7 @@ export function StatusBar() {
         </Badge>
         <span className="text-text-secondary">PR #{prData.number}</span>
         <span className="text-text-muted">{prData.files.length} files</span>
+        <PRReviewSummary prData={prData} />
         <span className="flex gap-1.5">
           <span className="text-success">+{prData.additions}</span>
           <span className="text-danger">-{prData.deletions}</span>

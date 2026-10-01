@@ -14,12 +14,12 @@ Paste a GitHub PR URL, get a detailed AI review powered by Claude. Supports mult
 
 ## Features
 
-- **AI-Powered Reviews** — Claude analyzes your PR diff and provides structured feedback with severity levels
+- **AI-Powered Reviews** — Claude or Codex analyzes your PR diff and provides structured feedback with severity levels
 - **Multi-Tab Interface** — Review multiple PRs simultaneously with Firefox-style tabs
 - **Per-File Breakdown** — Explanations organized by file with inline code annotations
 - **Interactive Chat** — Ask follow-up questions about the review with full context
 - **Review Actions** — Draft and submit GitHub review comments directly from the app
-- **Model Selection** — Choose between Opus (thorough), Sonnet (balanced), or Haiku (fast)
+- **Model Selection** — Choose Claude Opus/Sonnet/Haiku or Codex GPT-5.6 Luna/Terra/Sol
 - **Custom Presets** — Create reusable review prompt templates with variable substitution
 - **Notifications** — Native OS notifications when reviews complete (configurable)
 - **Repo Mode** — Clone and analyze the full repository for deeper context
@@ -30,7 +30,7 @@ Paste a GitHub PR URL, get a detailed AI review powered by Claude. Supports mult
 - [Node.js](https://nodejs.org/) v18+
 - [Rust](https://www.rust-lang.org/tools/install) (stable toolchain)
 - [GitHub CLI](https://cli.github.com/) (`gh`) — authenticated via `gh auth login`
-- [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) — authenticated (used as the AI backend)
+- [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) and [Codex CLI](https://developers.openai.com/codex/cli/) — authenticated for the AI backend(s) you want to use
 
 ## Setup
 
@@ -77,7 +77,7 @@ Output: `src-tauri/target/release/bundle/macos/Corio.app`
 
 - **Frontend:** React, Tailwind CSS v4, Radix UI, Monaco Editor
 - **Backend:** Rust, Tauri v2
-- **AI:** Anthropic Claude API (streaming)
+- **AI:** Anthropic Claude Code CLI and OpenAI Codex CLI (streaming)
 - **Bundling:** Vite, Rolldown
 
 ## Project Structure
