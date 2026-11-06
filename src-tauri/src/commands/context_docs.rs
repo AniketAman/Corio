@@ -33,7 +33,27 @@ pub fn resolve_context(links: &[ContextLink], owner: &str, repo: &str) -> Contex
     res
 }
 
+fn expand_home_with(path: &str, home: Option<&str>) -> std::path::PathBuf {
+    if let Some(h) = home {
+        if path == "~" {
+            return std::path::PathBuf::from(h);
+        }
+        if let Some(rest) = path.strip_prefix("~/") {
+            return std::path::Path::new(h).join(rest);
+        }
+    }
+    std::path::PathBuf::from(path)
+}
+
+/// Expand a leading `~` or `~/` using HOME. Other paths are unchanged.
+fn expand_home(path: &str) -> std::path::PathBuf {
+    expand_home_with(path, std::env::var("HOME").ok().as_deref())
+}
+
 fn load_doc(path: &str) -> Result<String, String> {
+    let expanded = expand_home(path);
+    let path = expanded.to_string_lossy().to_string();
+    let path = path.as_str();
     let meta = std::fs::metadata(path).map_err(|e| format!("cannot read {}: {}", path, e))?;
     if meta.len() as usize > MAX_CONTEXT_DOC_BYTES {
         return Err(format!(
@@ -201,13 +221,17 @@ pub fn apply_edits_to_text(doc: &str, edits: &[ContextEdit]) -> (String, Vec<Edi
         let status = if e.old.is_empty() {
             EditStatus::Empty
         } else {
-            let mut found = text.match_indices(e.old.as_str());
-            match (found.next(), found.next()) {
-                (None, _) => EditStatus::NotFound,
-                (Some(_), Some(_)) => EditStatus::Ambiguous,
-                (Some((idx, _)), None) => {
-                    text.replace_range(idx..idx + e.old.len(), &e.new);
-                    EditStatus::Applied
+            match text.find(e.old.as_str()) {
+                None => EditStatus::NotFound,
+                Some(idx) => {
+                    // Count overlapping occurrences: search again from the next char boundary.
+                    let step = text[idx..].chars().next().map_or(1, |c| c.len_utf8());
+                    if text[idx + step..].contains(e.old.as_str()) {
+                        EditStatus::Ambiguous
+                    } else {
+                        text.replace_range(idx..idx + e.old.len(), &e.new);
+                        EditStatus::Applied
+                    }
                 }
             }
         };
@@ -271,7 +295,7 @@ pub fn apply_edits_to_link(
         return Err(format!("Context \"{}\" does not allow updates", link.name));
     }
     // Resolve symlinks so rename replaces the real file, not the link.
-    let real = std::fs::canonicalize(&link.path)
+    let real = std::fs::canonicalize(expand_home(&link.path))
         .map_err(|e| format!("cannot resolve {}: {}", link.path, e))?;
     let real_str = real.to_string_lossy().to_string();
     let doc = load_doc(&real_str)?;
@@ -642,5 +666,54 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p2).unwrap(), "foo");
         std::fs::remove_file(&p1).ok();
         std::fs::remove_file(&p2).ok();
+    }
+
+    #[test]
+    fn overlapping_match_is_ambiguous() {
+        let (out, res) = apply_edits_to_text("aaa", &[edit("aa", "b")]);
+        assert_eq!(out, "aaa");
+        assert_eq!(res[0].status, EditStatus::Ambiguous);
+    }
+
+    #[test]
+    fn overlapping_match_multibyte_is_ambiguous() {
+        let (out, res) = apply_edits_to_text("ééé", &[edit("éé", "b")]);
+        assert_eq!(out, "ééé");
+        assert_eq!(res[0].status, EditStatus::Ambiguous);
+        let (out2, res2) = apply_edits_to_text("éé", &[edit("éé", "b")]);
+        assert_eq!(out2, "b");
+        assert_eq!(res2[0].status, EditStatus::Applied);
+    }
+
+    #[test]
+    fn expand_home_replaces_leading_tilde() {
+        assert_eq!(expand_home_with("~/a/b.md", Some("/h")), PathBuf::from("/h/a/b.md"));
+        assert_eq!(expand_home_with("~", Some("/h")), PathBuf::from("/h"));
+    }
+
+    #[test]
+    fn expand_home_leaves_other_paths_unchanged() {
+        assert_eq!(expand_home_with("/x/~/y", Some("/h")), PathBuf::from("/x/~/y"));
+        assert_eq!(expand_home_with("~user/y", Some("/h")), PathBuf::from("~user/y"));
+        assert_eq!(expand_home_with("~/a", None), PathBuf::from("~/a"));
+    }
+
+    #[test]
+    fn resolve_context_loads_doc_through_tilde_path() {
+        // Uses real HOME read-only: place doc under HOME-relative path.
+        let Some(home) = std::env::var_os("HOME") else { return };
+        let dir = PathBuf::from(&home).join(format!(".ctxdocs_tilde_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("d.md"), "tilde doc").unwrap();
+        let tilde = format!("~/.ctxdocs_tilde_{}/d.md", std::process::id());
+        let links = vec![ContextLink {
+            name: "T".into(),
+            path: tilde,
+            repos: vec!["o/r".into()],
+            allow_updates: false,
+        }];
+        let r = resolve_context(&links, "o", "r");
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(r.doc.as_deref(), Some("tilde doc"));
     }
 }
