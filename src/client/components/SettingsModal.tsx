@@ -3,13 +3,14 @@ import { useReview } from '../context/ReviewContext';
 import { PROVIDER_MODELS, ProviderId, useSettings } from '../hooks/useSettings';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from './ui/dialog';
 import { PresetManager } from './PresetManager';
+import { ContextDocsSettings } from './ContextDocsSettings';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-type SettingsTab = 'general' | 'presets' | 'notifications';
+type SettingsTab = 'general' | 'presets' | 'context' | 'notifications';
 
 const PROVIDERS: { id: ProviderId; label: string }[] = [
   { id: 'claude', label: 'Claude' },
@@ -154,6 +155,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const tabs: { id: SettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
     { id: 'presets', label: 'Presets' },
+    { id: 'context', label: 'Context docs' },
     { id: 'notifications', label: 'Notifications' },
   ];
 
@@ -183,6 +185,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         <DialogBody className="flex-1 overflow-auto p-0">
           {activeTab === 'general' && <GeneralTab />}
           {activeTab === 'presets' && <PresetManager onClose={onClose} />}
+          {activeTab === 'context' && <ContextDocsSettings />}
           {activeTab === 'notifications' && <NotificationsTab />}
         </DialogBody>
       </DialogContent>

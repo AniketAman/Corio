@@ -1,5 +1,5 @@
 import { createContext, createElement, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
-import { tauriApi, Config } from './useTauriApi';
+import { tauriApi, Config, ContextLink } from './useTauriApi';
 
 export type ProviderId = 'claude' | 'codex';
 export type ModelId = 'opus' | 'sonnet' | 'haiku' | 'gpt-5.6-luna' | 'gpt-5.6-terra' | 'gpt-5.6-sol';
@@ -64,6 +64,8 @@ function configToSettings(config: Config): Settings {
 interface SettingsContextValue {
   settings: Settings;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
+  contextLinks: ContextLink[];
+  updateContextLinks: (links: ContextLink[]) => Promise<void>;
   loading: boolean;
 }
 
@@ -99,6 +101,7 @@ function useSettingsState(): SettingsContextValue {
         notifications_enabled: true,
         notification_sound: false,
       },
+      context_links: [],
     };
     const updated: Config = {
       ...config,
@@ -115,7 +118,16 @@ function useSettingsState(): SettingsContextValue {
     await tauriApi.saveConfig(updated);
   }, [settings, configRef]);
 
-  return { settings, updateSettings, loading };
+  const updateContextLinks = useCallback(async (links: ContextLink[]) => {
+    if (!configRef) return; // config not loaded: saving would erase repos/defaults
+    const updated: Config = { ...configRef, context_links: links };
+    setConfigRef(updated);
+    await tauriApi.saveConfig(updated);
+  }, [configRef]);
+
+  const contextLinks = configRef?.context_links ?? [];
+
+  return { settings, updateSettings, contextLinks, updateContextLinks, loading };
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
