@@ -43,6 +43,13 @@ export interface Preset {
   parseFileMarkers: boolean;
 }
 
+export interface ContextLink {
+  name: string;
+  path: string;
+  repos: string[];
+  allow_updates: boolean;
+}
+
 export interface Config {
   repos: Record<string, string>;
   defaults: {
@@ -52,6 +59,7 @@ export interface Config {
     notifications_enabled: boolean;
     notification_sound: boolean;
   };
+  context_links?: ContextLink[];
 }
 
 export const tauriApi = {

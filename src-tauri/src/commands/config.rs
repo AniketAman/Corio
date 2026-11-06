@@ -11,12 +11,23 @@ pub enum Provider {
     Codex,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ContextLink {
+    pub name: String,
+    pub path: String,
+    pub repos: Vec<String>,
+    #[serde(default)]
+    pub allow_updates: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub repos: HashMap<String, String>,
     #[serde(default)]
     pub defaults: ConfigDefaults,
+    #[serde(default)]
+    pub context_links: Vec<ContextLink>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +77,7 @@ impl Default for Config {
         Self {
             repos: HashMap::new(),
             defaults: ConfigDefaults::default(),
+            context_links: Vec::new(),
         }
     }
 }
@@ -146,5 +158,42 @@ mod tests {
         .expect("legacy configuration should deserialize");
 
         assert_eq!(config.defaults.provider, Provider::Claude);
+    }
+
+    #[test]
+    fn legacy_config_without_context_links_defaults_to_empty() {
+        let config: Config = serde_json::from_str(
+            r#"{
+                "repos": {},
+                "defaults": {
+                    "model": "claude-sonnet-4-6-20250514",
+                    "preset": "review",
+                    "notifications_enabled": true,
+                    "notification_sound": false
+                }
+            }"#,
+        )
+        .expect("legacy configuration should deserialize");
+
+        assert!(config.context_links.is_empty());
+    }
+
+    #[test]
+    fn context_links_round_trip() {
+        let mut config = Config::default();
+        config.context_links.push(super::ContextLink {
+            name: "Backend".to_string(),
+            path: "/docs/CONTEXT.md".to_string(),
+            repos: vec!["owner/repo".to_string()],
+            allow_updates: true,
+        });
+
+        let json = serde_json::to_string(&config).unwrap();
+        let parsed: Config = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(parsed.context_links, config.context_links);
+        assert_eq!(parsed.context_links[0].name, "Backend");
+        assert_eq!(parsed.context_links[0].repos, vec!["owner/repo".to_string()]);
+        assert!(parsed.context_links[0].allow_updates);
     }
 }
