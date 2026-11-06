@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { useReview } from '../context/ReviewContext';
 import {
@@ -25,11 +25,14 @@ export function useContextDoc(): ContextDocState {
   const { prData, explanation, loading } = useReview();
   const owner = prData?.owner;
   const repo = prData?.repo;
-  const [state, setState] = useState<ContextDocState>(EMPTY);
+  const key = JSON.stringify([owner, repo, explanation]);
+  const [stored, setStored] = useState<{ key: string; state: ContextDocState }>({ key: '', state: EMPTY });
+  // Derived during render: state computed for other inputs is treated as empty.
+  const state = !loading && stored.key === key ? stored.state : EMPTY;
+  const setState = (s: ContextDocState) => setStored({ key, state: s });
 
   useEffect(() => {
     if (loading || !explanation || !owner || !repo) {
-      setState(EMPTY);
       return;
     }
     let cancelled = false;
@@ -50,6 +53,7 @@ export function useContextDoc(): ContextDocState {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, explanation, owner, repo]);
 
   return state;
@@ -69,6 +73,8 @@ export function ContextDocPanel({ link, sections }: ContextDocState) {
   const [error, setError] = useState<string | null>(null);
 
   const edits: ContextEdit[] = sections?.edits ?? [];
+  const sectionsRef = useRef(sections);
+  sectionsRef.current = sections;
 
   // Reset selection whenever a new set of proposed edits arrives.
   useEffect(() => {
@@ -88,14 +94,17 @@ export function ContextDocPanel({ link, sections }: ContextDocState) {
   const selected = edits.filter((_, i) => checked[i]);
 
   const apply = async () => {
-    if (!link.linkName || selected.length === 0) return;
+    if (applying || !link.linkName || selected.length === 0) return;
+    const startedWith = sections;
     setApplying(true);
     setError(null);
     try {
       // Map results back to the original edit index.
       const res = await tauriApi.applyContextEdits(link.linkName, selected);
+      if (sectionsRef.current !== startedWith) return;
       setResults(res);
     } catch (e) {
+      if (sectionsRef.current !== startedWith) return;
       setError(String(e));
       setApplying(false);
     }
