@@ -5,13 +5,16 @@ import { StrictReviewView } from './review/StrictReviewView';
 import { ReviewPresetView } from './review/ReviewPresetView';
 import { ExplainPresetView } from './review/ExplainPresetView';
 import { SecurityPresetView } from './review/SecurityPresetView';
+import { ContextDocPanel, useContextDoc } from './ContextDocPanel';
 import { A2UIView } from './A2UIView';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from './ui/collapsible';
 import { Button } from './ui/button';
 import ReactMarkdown from 'react-markdown';
 
 export function ExplanationPanel() {
-  const { explanation, fileExplanations, selectedFile, loading, activePresetId, highlightedAnnotation, a2uiPayload, a2uiLoading } = useReview();
+  const { explanation: rawExplanation, fileExplanations, selectedFile, loading, activePresetId, highlightedAnnotation, a2uiPayload, a2uiLoading } = useReview();
+  const contextDoc = useContextDoc();
+  const explanation = contextDoc.link?.linkName && contextDoc.sections ? contextDoc.sections.rest : rawExplanation;
   const [viewMode, setViewMode] = useState<'file' | 'full'>('file');
   const [chatOpen, setChatOpen] = useState(false);
   const [chatExpanded, setChatExpanded] = useState(false);
@@ -108,6 +111,8 @@ export function ExplanationPanel() {
             ✦ Switch to Interactive View
           </button>
         )}
+
+        <ContextDocPanel {...contextDoc} />
 
         {/* Preset-specific rich views */}
         {activePresetId === 'strict' && explanation ? (
