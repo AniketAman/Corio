@@ -149,7 +149,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   // --- Helpers ---
   const parseFileMarkers = useCallback((text: string) => {
     const fileMap: Record<string, string> = {};
-    const fileRegex = /### FILE: (.+)\n([\s\S]*?)(?=### FILE:|### Potential Issues|### Key Takeaways|$)/g;
+    const fileRegex = /### FILE: (.+)\n([\s\S]*?)(?=### FILE:|### Potential Issues|### Key Takeaways|### Context Impact|### Context Updates|$)/g;
     let match;
     while ((match = fileRegex.exec(text)) !== null) {
       fileMap[match[1].trim()] = match[2].trim();

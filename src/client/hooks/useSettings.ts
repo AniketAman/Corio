@@ -79,11 +79,15 @@ function useSettingsState(): SettingsContextValue {
   });
   const [loading, setLoading] = useState(true);
   const [configRef, setConfigRef] = useState<Config | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     tauriApi.loadConfig().then((config) => {
       setConfigRef(config);
       setSettings(configToSettings(config));
+      setLoading(false);
+    }).catch((err) => {
+      setLoadError(String(err));
       setLoading(false);
     });
   }, []);
@@ -117,11 +121,14 @@ function useSettingsState(): SettingsContextValue {
   }, [settings]);
 
   const updateContextLinks = useCallback(async (links: ContextLink[]) => {
+    if (loadError || !configRef) {
+      throw new Error(`Settings did not load, so context links cannot be saved safely${loadError ? `: ${loadError}` : ''}`);
+    }
     const config = await tauriApi.loadConfig();
     const updated: Config = { ...config, context_links: links };
     setConfigRef(updated);
     await tauriApi.saveConfig(updated);
-  }, []);
+  }, [loadError, configRef]);
 
   const contextLinks = configRef?.context_links ?? [];
 

@@ -26,7 +26,7 @@ function RepoList({ repos, onChange }: { repos: string[]; onChange: (repos: stri
       setError('Use the form owner/repo');
       return;
     }
-    if (repos.includes(value)) {
+    if (repos.some(r => r.toLowerCase() === value.toLowerCase())) {
       setError('Repo already added');
       return;
     }
@@ -173,7 +173,7 @@ export function ContextDocsSettings() {
   return (
     <div className="space-y-4 p-5">
       <div className="text-[12px] text-text-muted">
-        Link a markdown file or folder as context for reviews of the listed repos. A leading ~/ is supported in the path.
+        Link a markdown file as context for reviews of the listed repos. A leading ~/ is supported in the path.
       </div>
 
       {drafts.map(link => (

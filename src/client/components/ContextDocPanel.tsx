@@ -61,6 +61,7 @@ export function useContextDoc(): ContextDocState {
 
 const REASONS: Record<EditResult['status'], string> = {
   applied: 'applied',
+  already_applied: 'already applied — skipped',
   not_found: 'skipped: text not found',
   ambiguous: 'skipped: text appears more than once',
   empty: 'skipped: empty edit',
@@ -173,7 +174,7 @@ export function ContextDocPanel({ link, sections }: ContextDocState) {
             disabled={applying || selected.length === 0}
             className="mt-2 px-3 py-1 text-xs rounded-[var(--radius-sm)] border-none bg-accent text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Apply {selected.length} selected to CONTEXT.md
+            Apply {selected.length} selected to the context doc
           </button>
           {error && <div className="text-xs text-danger mt-2">{error}</div>}
         </div>

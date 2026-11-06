@@ -64,7 +64,7 @@ export interface ContextSections {
 
 export interface EditResult {
   section: string;
-  status: 'applied' | 'not_found' | 'ambiguous' | 'empty';
+  status: 'applied' | 'already_applied' | 'not_found' | 'ambiguous' | 'empty';
 }
 
 export interface ResolvedContextLink {
