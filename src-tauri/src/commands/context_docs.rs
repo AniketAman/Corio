@@ -1,4 +1,5 @@
 use super::config::ContextLink;
+use serde::{Deserialize, Serialize};
 
 pub const MAX_CONTEXT_DOC_BYTES: usize = 200 * 1024;
 
@@ -67,6 +68,90 @@ NEW:\n\
         );
     }
     out
+}
+
+// ---- Parsing review output ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ContextEdit {
+    pub section: String,
+    pub old: String,
+    pub new: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct ContextSections {
+    pub impact: Option<String>,
+    pub edits: Vec<ContextEdit>,
+    pub rest: String,
+}
+
+pub fn parse_context_sections(text: &str) -> ContextSections {
+    // Split into chunks: each starts at a `### ` heading line (first chunk may be preamble).
+    let mut chunks: Vec<Vec<&str>> = vec![Vec::new()];
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("### ") {
+            chunks.push(Vec::new());
+        }
+        chunks.last_mut().unwrap().push(line);
+    }
+
+    let mut out = ContextSections::default();
+    for chunk in chunks {
+        let Some(first) = chunk.first() else { continue };
+        let heading = first.strip_prefix("### ").map(|h| h.trim());
+        match heading {
+            Some("Context Impact") => {
+                let body: String = chunk[1..].concat();
+                let body = body.trim();
+                if !body.is_empty() {
+                    out.impact = Some(body.to_string());
+                }
+            }
+            Some("Context Updates") => {
+                out.edits.extend(parse_edit_blocks(&chunk[1..]));
+            }
+            _ => out.rest.push_str(&chunk.concat()),
+        }
+    }
+    out
+}
+
+fn parse_edit_blocks(lines: &[&str]) -> Vec<ContextEdit> {
+    let trim = |l: &str| l.trim_end_matches(['\n', '\r']).to_string();
+    let mut edits = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if trim(lines[i]).trim() != "~~~context-edit" {
+            i += 1;
+            continue;
+        }
+        let Some(len) = lines[i + 1..].iter().position(|l| trim(l).trim() == "~~~") else {
+            break; // unterminated: nothing more can be complete
+        };
+        let body: Vec<String> = lines[i + 1..i + 1 + len].iter().map(|l| trim(l)).collect();
+        i += len + 2;
+
+        let section = body.iter().find_map(|l| l.strip_prefix("SECTION:")).map(|s| s.trim().to_string());
+        let old_at = body.iter().position(|l| l.trim_end() == "OLD:");
+        let new_at = body.iter().position(|l| l.trim_end() == "NEW:");
+        let (Some(section), Some(o), Some(n)) = (section, old_at, new_at) else { continue };
+        if n <= o {
+            continue;
+        }
+        let old = body[o + 1..n].join("\n");
+        let new = body[n + 1..].join("\n");
+        if old.is_empty() {
+            continue;
+        }
+        edits.push(ContextEdit { section, old, new });
+    }
+    edits
+}
+
+#[tauri::command]
+pub fn parse_context_sections_cmd(text: String) -> ContextSections {
+    parse_context_sections(&text)
 }
 
 #[cfg(test)]
@@ -176,5 +261,76 @@ mod tests {
         assert!(b.contains("SECTION:"));
         assert!(b.contains("OLD:"));
         assert!(b.contains("NEW:"));
+    }
+
+    fn edit_block(section: &str, old: &str, new: &str) -> String {
+        format!("~~~context-edit\nSECTION: {section}\nOLD:\n{old}\nNEW:\n{new}\n~~~\n")
+    }
+
+    #[test]
+    fn parses_impact_and_two_edits() {
+        let text = format!(
+            "### Summary\nok\n\n### Context Impact\nDoc is stale.\n\n### Context Updates\n{}\n{}",
+            edit_block("A", "old a", "new a"),
+            edit_block("B", "old b", "new b")
+        );
+        let r = parse_context_sections(&text);
+        assert_eq!(r.impact.as_deref(), Some("Doc is stale."));
+        assert_eq!(
+            r.edits,
+            vec![
+                ContextEdit { section: "A".into(), old: "old a".into(), new: "new a".into() },
+                ContextEdit { section: "B".into(), old: "old b".into(), new: "new b".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn text_without_sections_returns_rest_unchanged_and_no_edits() {
+        let text = "### Summary\nhello\n\n### Potential Issues\n- x\n";
+        let r = parse_context_sections(text);
+        assert_eq!(r.impact, None);
+        assert!(r.edits.is_empty());
+        assert_eq!(r.rest, text);
+    }
+
+    #[test]
+    fn unterminated_block_is_dropped() {
+        let text = "### Context Updates\n~~~context-edit\nSECTION: A\nOLD:\nx\nNEW:\ny\n";
+        assert!(parse_context_sections(text).edits.is_empty());
+    }
+
+    #[test]
+    fn block_missing_new_is_dropped() {
+        let text = "### Context Updates\n~~~context-edit\nSECTION: A\nOLD:\nx\n~~~\n";
+        assert!(parse_context_sections(text).edits.is_empty());
+    }
+
+    #[test]
+    fn empty_old_is_dropped() {
+        let text = format!("### Context Updates\n{}", edit_block("A", "", "y"));
+        assert!(parse_context_sections(&text).edits.is_empty());
+    }
+
+    #[test]
+    fn rest_excludes_both_sections_but_keeps_other_sections() {
+        let text = format!(
+            "### Summary\nS\n### Context Impact\nI\n### Context Updates\n{}### Potential Issues\nP\n",
+            edit_block("A", "o", "n")
+        );
+        let r = parse_context_sections(&text);
+        assert_eq!(r.rest, "### Summary\nS\n### Potential Issues\nP\n");
+        assert!(!r.rest.contains("Context"));
+    }
+
+    #[test]
+    fn multiline_old_and_new_are_preserved_exactly() {
+        let old = "line1\n  indented\n\nline4";
+        let new = "a\n\n  b\nc";
+        let text = format!("### Context Updates\n{}", edit_block("S", old, new));
+        let r = parse_context_sections(&text);
+        assert_eq!(r.edits.len(), 1);
+        assert_eq!(r.edits[0].old, old);
+        assert_eq!(r.edits[0].new, new);
     }
 }
