@@ -2,6 +2,7 @@ pub mod a2ui;
 pub mod cache;
 pub mod chat;
 pub mod config;
+pub mod context_docs;
 pub mod github;
 pub mod pr_review;
 pub mod presets;
