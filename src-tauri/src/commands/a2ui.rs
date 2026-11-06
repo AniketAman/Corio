@@ -47,6 +47,8 @@ fn fix_a2ui_payload(raw: &str) -> Option<Vec<serde_json::Value>> {
 
 #[tauri::command]
 pub async fn convert_to_a2ui(review_text: String) -> Result<Vec<serde_json::Value>, String> {
+    // Context sections are shown in their own panel; keep them out of the A2UI input.
+    let review_text = super::context_docs::parse_context_sections(&review_text).rest;
     let prompt = build_a2ui_prompt(&review_text);
 
     let path_env = std::env::var("PATH").unwrap_or_default();

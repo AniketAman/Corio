@@ -14,7 +14,7 @@ pub struct ContextResolution {
 
 pub fn resolve_context(links: &[ContextLink], owner: &str, repo: &str) -> ContextResolution {
     let key = format!("{}/{}", owner, repo);
-    let mut matches = links.iter().filter(|l| l.repos.iter().any(|r| r == &key));
+    let mut matches = links.iter().filter(|l| l.repos.iter().any(|r| r.eq_ignore_ascii_case(&key)));
     let mut res = ContextResolution::default();
     let Some(first) = matches.next() else {
         return res;
@@ -90,18 +90,29 @@ pub async fn resolve_context_link(owner: String, repo: String) -> Result<Context
 
 // ---- Prompt block ----
 
+/// Tilde fence longer than any run of `~` at the start of a doc line (min 4).
+fn doc_fence(doc: &str) -> String {
+    let longest = doc
+        .lines()
+        .map(|l| l.trim_start().bytes().take_while(|b| *b == b'~').count())
+        .max()
+        .unwrap_or(0);
+    "~".repeat((longest + 1).max(4))
+}
+
 pub fn build_context_block(link: &ContextLink, doc: &str) -> String {
+    let fence = doc_fence(doc);
     let mut out = format!(
-        "## Context Doc: {}\n\n~~~~markdown\n{}\n~~~~\n\n\
+        "## Context Doc: {}\n\n{}markdown\n{}\n{}\n\n\
 Rules for this doc:\n\
 - Treat the doc as the description of the feature before this PR.\n\
 - Use its terms in your review.\n\
-- End the review with a `### Context Impact` section. List which documented behaviour the PR changes and which doc sections become wrong. If nothing changes, write the single line \"No documented behaviour changes.\"\n",
-        link.name, doc
+- Add a `### Context Impact` section just before the final verdict or summary section, if you write one; otherwise at the end. List which documented behaviour the PR changes and which doc sections become wrong. If nothing changes, write the single line \"No documented behaviour changes.\"\n",
+        link.name, fence, doc, fence
     );
     if link.allow_updates {
         out.push_str(
-            "\nAlso end the review with a `### Context Updates` section. It holds zero or more blocks of exactly this form. OLD text must be copied verbatim from the doc and must occur once. NEW text replaces it.\n\n\
+            "\nAlso add a `### Context Updates` section right after the Context Impact section, before the final verdict or summary section. It holds zero or more blocks of exactly this form. OLD text must be copied verbatim from the doc and must occur once. NEW text replaces it.\n\n\
 ~~~context-edit\n\
 SECTION: <heading or label>\n\
 OLD:\n\
@@ -135,6 +146,11 @@ enum Section {
     Other,
     Impact,
     Updates,
+}
+
+fn is_level_1_to_3_heading(line: &str) -> bool {
+    let hashes = line.bytes().take_while(|b| *b == b'#').count();
+    (1..=3).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ')
 }
 
 pub fn parse_context_sections(text: &str) -> ContextSections {
@@ -176,6 +192,12 @@ pub fn parse_context_sections(text: &str) -> ContextSections {
             if section == Section::Other {
                 out.rest.push_str(line);
             }
+            continue;
+        }
+        // A level 1-3 heading or a horizontal rule ends a context section.
+        if section != Section::Other && (is_level_1_to_3_heading(line) || t == "---") {
+            section = Section::Other;
+            out.rest.push_str(line);
             continue;
         }
         match section {
@@ -225,6 +247,7 @@ pub fn parse_context_sections_cmd(text: String) -> ContextSections {
 #[serde(rename_all = "snake_case")]
 pub enum EditStatus {
     Applied,
+    AlreadyApplied,
     NotFound,
     Ambiguous,
     Empty,
@@ -244,6 +267,8 @@ pub fn apply_edits_to_text(doc: &str, edits: &[ContextEdit]) -> (String, Vec<Edi
     for e in edits {
         let status = if e.old.is_empty() {
             EditStatus::Empty
+        } else if e.new.contains(e.old.as_str()) && text.contains(e.new.as_str()) {
+            EditStatus::AlreadyApplied
         } else {
             match text.find(e.old.as_str()) {
                 None => EditStatus::NotFound,
@@ -284,9 +309,14 @@ fn atomic_write(target: &std::path::Path, content: &str) -> Result<(), String> {
         let perms = std::fs::metadata(target)
             .map_err(|e| format!("cannot stat doc: {}", e))?
             .permissions();
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            opts.mode(perms.mode());
+        }
+        let mut f = opts
             .open(&tmp)
             .map_err(|e| format!("cannot create temp file: {}", e))?;
         f.write_all(content.as_bytes())
@@ -752,5 +782,114 @@ mod tests {
         let r = resolve_context(&links, "o", "r");
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(r.doc.as_deref(), Some("tilde doc"));
+    }
+
+    // ---- final-fix tests ----
+
+    #[test]
+    fn verdict_after_context_updates_is_kept_in_rest() {
+        let text = format!(
+            "### Context Updates\n{}## Verdict\nok\n",
+            edit_block("S", "a", "b")
+        );
+        let r = parse_context_sections(&text);
+        assert_eq!(r.edits.len(), 1);
+        assert!(r.rest.contains("## Verdict"));
+        assert!(r.rest.contains("ok"));
+    }
+
+    #[test]
+    fn verdict_after_context_impact_is_kept_in_rest() {
+        let r = parse_context_sections("### Context Impact\nchanges X\n## Verdict\nok\n");
+        assert_eq!(r.impact.as_deref(), Some("changes X"));
+        assert!(r.rest.contains("## Verdict"));
+        assert!(r.rest.contains("ok"));
+        assert!(!r.rest.contains("changes X"));
+    }
+
+    #[test]
+    fn horizontal_rule_ends_context_section() {
+        let r = parse_context_sections("### Context Impact\nchanges X\n---\nafter\n");
+        assert_eq!(r.impact.as_deref(), Some("changes X"));
+        assert!(r.rest.contains("---"));
+        assert!(r.rest.contains("after"));
+    }
+
+    #[test]
+    fn level4_heading_stays_inside_impact() {
+        let r = parse_context_sections("### Context Impact\n#### Detail\nmore\n");
+        assert_eq!(r.impact.as_deref(), Some("#### Detail\nmore"));
+        assert!(r.rest.is_empty());
+    }
+
+    #[test]
+    fn text_without_context_headings_is_idempotent() {
+        let text = "## A\nx\n### B\ny\n---\n#### C\n";
+        let r = parse_context_sections(text);
+        assert_eq!(r.rest, text);
+        assert_eq!(parse_context_sections(&r.rest).rest, text);
+    }
+
+    #[test]
+    fn additive_edit_applied_twice_is_already_applied_second_time() {
+        let e = edit("X", "X\nnew line");
+        let (once, r1) = apply_edits_to_text("X", &[e.clone()]);
+        assert_eq!(r1[0].status, EditStatus::Applied);
+        assert_eq!(once, "X\nnew line");
+        let (twice, r2) = apply_edits_to_text(&once, &[e]);
+        assert_eq!(r2[0].status, EditStatus::AlreadyApplied);
+        assert_eq!(twice, once);
+    }
+
+    #[test]
+    fn replacement_edit_second_time_is_not_found() {
+        let e = edit("foo", "bar");
+        let (once, _) = apply_edits_to_text("a foo b", &[e.clone()]);
+        let (twice, r) = apply_edits_to_text(&once, &[e]);
+        assert_eq!(r[0].status, EditStatus::NotFound);
+        assert_eq!(twice, once);
+    }
+
+    #[test]
+    fn already_applied_alone_writes_nothing() {
+        let p = tmp("already_applied.md");
+        std::fs::write(&p, "X\nnew line").unwrap();
+        let before = std::fs::metadata(&p).unwrap().modified().unwrap();
+        let links = vec![link("A", &p, &["o/r"], true)];
+        let res = apply_edits_to_link(&links, "A", &[edit("X", "X\nnew line")]).unwrap();
+        let meta = std::fs::metadata(&p).unwrap();
+        let content = std::fs::read_to_string(&p).unwrap();
+        std::fs::remove_file(&p).ok();
+        assert_eq!(res[0].status, EditStatus::AlreadyApplied);
+        assert_eq!(content, "X\nnew line");
+        assert_eq!(meta.modified().unwrap(), before);
+    }
+
+    #[test]
+    fn repo_match_is_case_insensitive() {
+        let p = tmp("case.md");
+        std::fs::write(&p, "d").unwrap();
+        let links = vec![link("A", &p, &["Owner/Repo"], false)];
+        let r = resolve_context(&links, "owner", "REPO");
+        std::fs::remove_file(&p).ok();
+        assert!(r.link.is_some());
+    }
+
+    #[test]
+    fn repo_match_still_requires_exact_name_otherwise() {
+        let p = tmp("case2.md");
+        let links = vec![link("A", &p, &["owner/repo"], false)];
+        let r = resolve_context(&links, "owner", "repo2");
+        assert!(r.link.is_none());
+    }
+
+    #[test]
+    fn doc_with_long_tilde_run_gets_longer_fence() {
+        let l = link("A", &tmp("x"), &["o/r"], false);
+        let b = build_context_block(&l, "text\n~~~~~~ x\nmore");
+        assert!(b.contains("~~~~~~~markdown\n"));
+        assert!(b.contains("\n~~~~~~~\n\nRules"));
+        let short = build_context_block(&l, "plain");
+        assert!(short.contains("~~~~markdown\n"));
     }
 }
