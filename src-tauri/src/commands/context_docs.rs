@@ -175,6 +175,122 @@ pub fn parse_context_sections_cmd(text: String) -> ContextSections {
     parse_context_sections(&text)
 }
 
+// ---- Applying edits ----
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum EditStatus {
+    Applied,
+    NotFound,
+    Ambiguous,
+    Empty,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EditResult {
+    pub section: String,
+    pub status: EditStatus,
+}
+
+/// Apply edits in order to the evolving text. An edit applies only when `old`
+/// is non-empty and occurs exactly once (exact bytes, no normalisation).
+pub fn apply_edits_to_text(doc: &str, edits: &[ContextEdit]) -> (String, Vec<EditResult>) {
+    let mut text = doc.to_string();
+    let mut results = Vec::with_capacity(edits.len());
+    for e in edits {
+        let status = if e.old.is_empty() {
+            EditStatus::Empty
+        } else {
+            let mut found = text.match_indices(e.old.as_str());
+            match (found.next(), found.next()) {
+                (None, _) => EditStatus::NotFound,
+                (Some(_), Some(_)) => EditStatus::Ambiguous,
+                (Some((idx, _)), None) => {
+                    text.replace_range(idx..idx + e.old.len(), &e.new);
+                    EditStatus::Applied
+                }
+            }
+        };
+        results.push(EditResult { section: e.section.clone(), status });
+    }
+    (text, results)
+}
+
+/// Write `content` to `target` via a temp file in the same directory, keeping
+/// the original permissions, then rename over `target`. Temp file removed on failure.
+fn atomic_write(target: &std::path::Path, content: &str) -> Result<(), String> {
+    use std::io::Write;
+    let dir = target.parent().ok_or("doc path has no parent directory")?;
+    let fname = target
+        .file_name()
+        .ok_or("doc path has no file name")?
+        .to_string_lossy()
+        .to_string();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = dir.join(format!(".{}.{}.{}.tmp", fname, std::process::id(), nanos));
+
+    let result = (|| -> Result<(), String> {
+        let perms = std::fs::metadata(target)
+            .map_err(|e| format!("cannot stat doc: {}", e))?
+            .permissions();
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| format!("cannot create temp file: {}", e))?;
+        f.write_all(content.as_bytes())
+            .map_err(|e| format!("cannot write temp file: {}", e))?;
+        f.sync_all().map_err(|e| format!("cannot sync temp file: {}", e))?;
+        drop(f);
+        std::fs::set_permissions(&tmp, perms)
+            .map_err(|e| format!("cannot set permissions: {}", e))?;
+        std::fs::rename(&tmp, target).map_err(|e| format!("cannot replace doc: {}", e))
+    })();
+
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Apply edits to the doc of the link named `link_name`. The only path ever
+/// written is that link's configured path, and only when `allow_updates` is set.
+pub fn apply_edits_to_link(
+    links: &[ContextLink],
+    link_name: &str,
+    edits: &[ContextEdit],
+) -> Result<Vec<EditResult>, String> {
+    let link = links
+        .iter()
+        .find(|l| l.name == link_name)
+        .ok_or_else(|| format!("Unknown context link \"{}\"", link_name))?;
+    if !link.allow_updates {
+        return Err(format!("Context \"{}\" does not allow updates", link.name));
+    }
+    // Resolve symlinks so rename replaces the real file, not the link.
+    let real = std::fs::canonicalize(&link.path)
+        .map_err(|e| format!("cannot resolve {}: {}", link.path, e))?;
+    let real_str = real.to_string_lossy().to_string();
+    let doc = load_doc(&real_str)?;
+    let (new_text, results) = apply_edits_to_text(&doc, edits);
+    if results.iter().any(|r| r.status == EditStatus::Applied) {
+        atomic_write(&real, &new_text)?;
+    }
+    Ok(results)
+}
+
+#[tauri::command]
+pub async fn apply_context_edits(
+    link_name: String,
+    edits: Vec<ContextEdit>,
+) -> Result<Vec<EditResult>, String> {
+    let config = super::config::load_config().await?;
+    apply_edits_to_link(&config.context_links, &link_name, &edits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,5 +520,127 @@ mod tests {
         let r2 = parse_context_sections(text2);
         assert!(r2.edits.is_empty());
         assert_eq!(r2.impact.as_deref(), Some("I"));
+    }
+
+    // ---- apply edits ----
+
+    fn edit(old: &str, new: &str) -> ContextEdit {
+        ContextEdit { section: "S".into(), old: old.into(), new: new.into() }
+    }
+
+    #[test]
+    fn applies_single_unique_edit() {
+        let (out, res) = apply_edits_to_text("a foo b", &[edit("foo", "bar")]);
+        assert_eq!(out, "a bar b");
+        assert_eq!(res[0].status, EditStatus::Applied);
+    }
+
+    #[test]
+    fn zero_matches_is_not_found_and_text_unchanged() {
+        let (out, res) = apply_edits_to_text("a foo b", &[edit("zzz", "bar")]);
+        assert_eq!(out, "a foo b");
+        assert_eq!(res[0].status, EditStatus::NotFound);
+    }
+
+    #[test]
+    fn multiple_matches_is_ambiguous_and_text_unchanged() {
+        let (out, res) = apply_edits_to_text("foo foo", &[edit("foo", "bar")]);
+        assert_eq!(out, "foo foo");
+        assert_eq!(res[0].status, EditStatus::Ambiguous);
+    }
+
+    #[test]
+    fn empty_old_is_rejected() {
+        let (out, res) = apply_edits_to_text("abc", &[edit("", "x")]);
+        assert_eq!(out, "abc");
+        assert_eq!(res[0].status, EditStatus::Empty);
+    }
+
+    #[test]
+    fn partial_success_applies_only_valid_edits() {
+        let edits = [edit("one", "1"), edit("missing", "x"), edit("two", "2")];
+        let (out, res) = apply_edits_to_text("one two", &edits);
+        assert_eq!(out, "1 2");
+        let st: Vec<_> = res.iter().map(|r| r.status.clone()).collect();
+        assert_eq!(st, vec![EditStatus::Applied, EditStatus::NotFound, EditStatus::Applied]);
+    }
+
+    #[test]
+    fn crlf_doc_with_lf_old_text_is_not_found() {
+        let (out, res) = apply_edits_to_text("a\r\nb\r\n", &[edit("a\nb", "x")]);
+        assert_eq!(out, "a\r\nb\r\n");
+        assert_eq!(res[0].status, EditStatus::NotFound);
+    }
+
+    #[test]
+    fn unknown_link_name_errors() {
+        let p = tmp("unknown_link");
+        std::fs::write(&p, "foo").unwrap();
+        let links = vec![link("A", &p, &[], true)];
+        let r = apply_edits_to_link(&links, "B", &[edit("foo", "bar")]);
+        assert!(r.is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "foo");
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn allow_updates_false_errors_and_file_untouched() {
+        let p = tmp("no_updates");
+        std::fs::write(&p, "foo").unwrap();
+        let links = vec![link("A", &p, &[], false)];
+        let r = apply_edits_to_link(&links, "A", &[edit("foo", "bar")]);
+        assert!(r.is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"foo");
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn file_unchanged_when_no_edit_applied() {
+        let p = tmp("no_apply");
+        std::fs::write(&p, "foo").unwrap();
+        let before = std::fs::metadata(&p).unwrap().modified().unwrap();
+        let links = vec![link("A", &p, &[], true)];
+        let r = apply_edits_to_link(&links, "A", &[edit("zzz", "bar")]).unwrap();
+        assert_eq!(r[0].status, EditStatus::NotFound);
+        assert_eq!(std::fs::read(&p).unwrap(), b"foo");
+        assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(), before);
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn successful_apply_writes_file() {
+        let p = tmp("success");
+        std::fs::write(&p, "foo").unwrap();
+        let links = vec![link("A", &p, &[], true)];
+        let r = apply_edits_to_link(&links, "A", &[edit("foo", "bar")]).unwrap();
+        assert_eq!(r[0].status, EditStatus::Applied);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "bar");
+        // no temp files left behind
+        let dir = p.parent().unwrap();
+        let stem = p.file_name().unwrap().to_string_lossy().to_string();
+        let leftovers = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                n.starts_with(&format!(".{}", stem)) && n.ends_with(".tmp")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn duplicate_link_names_use_first() {
+        let p1 = tmp("apply_dup1");
+        let p2 = tmp("apply_dup2");
+        std::fs::write(&p1, "foo").unwrap();
+        std::fs::write(&p2, "foo").unwrap();
+        let links = vec![link("A", &p1, &[], true), link("A", &p2, &[], true)];
+        apply_edits_to_link(&links, "A", &[edit("foo", "bar")]).unwrap();
+        assert_eq!(std::fs::read_to_string(&p1).unwrap(), "bar");
+        assert_eq!(std::fs::read_to_string(&p2).unwrap(), "foo");
+        std::fs::remove_file(&p1).ok();
+        std::fs::remove_file(&p2).ok();
     }
 }
