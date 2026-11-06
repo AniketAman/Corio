@@ -64,6 +64,30 @@ fn load_doc(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {}", path, e))
 }
 
+// ---- Link info for the UI ----
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextLinkInfo {
+    pub link_name: Option<String>,
+    pub allow_updates: bool,
+    pub warnings: Vec<String>,
+}
+
+pub fn link_info(res: &ContextResolution) -> ContextLinkInfo {
+    ContextLinkInfo {
+        link_name: res.link.as_ref().map(|l| l.name.clone()),
+        allow_updates: res.link.as_ref().is_some_and(|l| l.allow_updates),
+        warnings: res.warnings.clone(),
+    }
+}
+
+#[tauri::command]
+pub async fn resolve_context_link(owner: String, repo: String) -> Result<ContextLinkInfo, String> {
+    let config = super::config::load_config().await?;
+    Ok(link_info(&resolve_context(&config.context_links, &owner, &repo)))
+}
+
 // ---- Prompt block ----
 
 pub fn build_context_block(link: &ContextLink, doc: &str) -> String {
@@ -322,6 +346,19 @@ mod tests {
 
     fn tmp(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("ctxdocs_{}_{}", std::process::id(), name))
+    }
+
+    #[test]
+    fn link_info_reports_name_and_flag() {
+        let p = tmp("info_missing.md");
+        let res = resolve_context(&[link("Docs", &p, &["o/r"], true)], "o", "r");
+        let info = link_info(&res);
+        assert_eq!(info.link_name.as_deref(), Some("Docs"));
+        assert!(info.allow_updates);
+        assert!(!info.warnings.is_empty());
+        let none = link_info(&resolve_context(&[], "o", "r"));
+        assert_eq!(none.link_name, None);
+        assert!(!none.allow_updates);
     }
 
     fn link(name: &str, path: &PathBuf, repos: &[&str], allow: bool) -> ContextLink {
