@@ -89,20 +89,18 @@ function useSettingsState(): SettingsContextValue {
   }, []);
 
   const updateSettings = useCallback(async (patch: Partial<Settings>) => {
+    const previous = settings;
     const next = { ...settings, ...patch };
     setSettings(next);
 
-    const config = configRef ?? {
-      repos: {},
-      defaults: {
-        provider: 'claude' as const,
-        model: '',
-        preset: '',
-        notifications_enabled: true,
-        notification_sound: false,
-      },
-      context_links: [],
-    };
+    // Read-modify-write: repo paths may have changed on disk since load.
+    let config: Config;
+    try {
+      config = await tauriApi.loadConfig();
+    } catch (err) {
+      setSettings(previous); // nothing saved; undo optimistic update
+      throw err;
+    }
     const updated: Config = {
       ...config,
       defaults: {
@@ -116,14 +114,14 @@ function useSettingsState(): SettingsContextValue {
     };
     setConfigRef(updated);
     await tauriApi.saveConfig(updated);
-  }, [settings, configRef]);
+  }, [settings]);
 
   const updateContextLinks = useCallback(async (links: ContextLink[]) => {
-    if (!configRef) return; // config not loaded: saving would erase repos/defaults
-    const updated: Config = { ...configRef, context_links: links };
+    const config = await tauriApi.loadConfig();
+    const updated: Config = { ...config, context_links: links };
     setConfigRef(updated);
     await tauriApi.saveConfig(updated);
-  }, [configRef]);
+  }, []);
 
   const contextLinks = configRef?.context_links ?? [];
 
