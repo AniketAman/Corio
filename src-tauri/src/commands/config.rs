@@ -121,11 +121,29 @@ pub async fn save_config(config: Config) -> Result<(), String> {
     Ok(())
 }
 
+/// Looks up a registered repo path. GitHub names are case-insensitive, so
+/// `alation/alation` finds a path saved as `Alation/alation`. An exact match wins.
+pub fn find_repo_path(
+    repos: &HashMap<String, String>,
+    owner: &str,
+    repo: &str,
+) -> Option<String> {
+    let key = format!("{}/{}", owner, repo);
+    if let Some(path) = repos.get(&key) {
+        return Some(path.clone());
+    }
+    let lower = key.to_lowercase();
+    repos
+        .iter()
+        .filter(|(k, _)| k.to_lowercase() == lower)
+        .min_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, path)| path.clone())
+}
+
 #[tauri::command]
 pub async fn get_repo_path(owner: String, repo: String) -> Result<Option<String>, String> {
     let config = load_config().await?;
-    let key = format!("{}/{}", owner, repo);
-    Ok(config.repos.get(&key).cloned())
+    Ok(find_repo_path(&config.repos, &owner, &repo))
 }
 
 #[tauri::command]
@@ -168,6 +186,17 @@ mod tests {
         .expect("legacy configuration should deserialize");
 
         assert_eq!(config.defaults.provider, Provider::Claude);
+    }
+
+    #[test]
+    fn find_repo_path_ignores_case_and_prefers_exact() {
+        let mut repos = std::collections::HashMap::new();
+        repos.insert("Alation/alation-ui".to_string(), "/a".to_string());
+        assert_eq!(super::find_repo_path(&repos, "alation", "ALATION-UI"), Some("/a".to_string()));
+        assert_eq!(super::find_repo_path(&repos, "Alation", "other"), None);
+        repos.insert("alation/alation-ui".to_string(), "/b".to_string());
+        assert_eq!(super::find_repo_path(&repos, "alation", "alation-ui"), Some("/b".to_string()));
+        assert_eq!(super::find_repo_path(&repos, "Alation", "alation-ui"), Some("/a".to_string()));
     }
 
     #[test]

@@ -48,6 +48,8 @@ pub fn run() {
             commands::chat::start_chat_session,
             commands::a2ui::convert_to_a2ui,
             commands::focus::run_focus,
+            commands::pr_overview::fetch_pr_overview,
+            commands::inbox::search_inbox,
             commands::pr_review::submit_review,
             commands::context_docs::resolve_context_link,
             commands::context_docs::parse_context_sections_cmd,
