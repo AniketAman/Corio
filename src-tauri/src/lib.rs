@@ -47,7 +47,11 @@ pub fn run() {
             commands::chat::send_chat_message,
             commands::chat::start_chat_session,
             commands::a2ui::convert_to_a2ui,
+            commands::focus::run_focus,
             commands::pr_review::submit_review,
+            commands::context_docs::resolve_context_link,
+            commands::context_docs::parse_context_sections_cmd,
+            commands::context_docs::apply_context_edits,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

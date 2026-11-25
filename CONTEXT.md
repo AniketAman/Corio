@@ -36,6 +36,22 @@ _Avoid_: Remote mode, lite mode
 A Claude CLI conversation created by `--resume`. Each review creates one session; chat follow-ups resume it. A new review creates a new session (old one is abandoned).
 _Avoid_: Conversation, thread
 
+**Context link**:
+A settings entry tying one context doc to the repos it applies to.
+_Avoid_: Doc mapping, doc binding
+
+**Context doc**:
+The linked `CONTEXT.md` file that gives Claude project language and decisions during a review.
+_Avoid_: Knowledge file, notes
+
+**Context edit**:
+One proposed exact-text change to a context doc, applied only when checked.
+_Avoid_: Doc patch, suggestion
+
+**Focus**:
+An after-review call that picks the most important added line ranges of a PR (the real implementation, not declarations or boilerplate) and shows them as highlights in the diff.
+_Avoid_: Highlights, key lines
+
 ## Relationships
 
 - A **Preset** produces exactly one prompt for Claude per review

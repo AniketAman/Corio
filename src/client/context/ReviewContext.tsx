@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { UnlistenFn } from '@tauri-apps/api/event';
-import { tauriApi, PRMetadata, Preset } from '../hooks/useTauriApi';
+import { tauriApi, PRMetadata, Preset, FocusItem } from '../hooks/useTauriApi';
 import { RepoPathPicker } from '../components/RepoPathPicker';
 import { useTabs, ChatMessage, PendingComment, PendingReview } from './TabsContext';
 import { getFullModelId, useSettings } from '../hooks/useSettings';
@@ -42,6 +42,16 @@ interface ReviewContextType {
   a2uiPayload: object[] | null;
   a2uiLoading: boolean;
   a2uiError: string | null;
+  focusItems: FocusItem[] | null;
+  focusSkipped: string[];
+  focusLoading: boolean;
+  focusError: string | null;
+  focusVisible: boolean;
+  focusTarget: { file: string; start: number } | null;
+  triggerFocus: (force?: boolean) => void;
+  toggleFocusVisible: () => void;
+  jumpToFocus: (item: FocusItem) => void;
+  consumeFocusTarget: () => void;
   isCachedReview: boolean;
   lastReviewCostUsd: number | null;
   forceReReview: () => void;
@@ -74,6 +84,10 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   } | null>(null);
 
   const skipCacheRef = useRef(false);
+  // Per-tab counter: a Focus result applies only if no newer run or review started.
+  const focusRunRef = useRef<Record<string, number>>({});
+  // Same for the Interactive View (A2UI) call.
+  const a2uiRunRef = useRef<Record<string, number>>({});
 
   // --- Derive state from activeTab ---
   const prData = activeTab.prData;
@@ -93,6 +107,12 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const a2uiPayload = activeTab.a2uiPayload;
   const a2uiLoading = activeTab.a2uiLoading;
   const a2uiError = activeTab.a2uiError;
+  const focusItems = activeTab.focusItems;
+  const focusSkipped = activeTab.focusSkipped;
+  const focusLoading = activeTab.focusLoading;
+  const focusError = activeTab.focusError;
+  const focusVisible = activeTab.focusVisible;
+  const focusTarget = activeTab.focusTarget;
   const isCachedReview = activeTab.isCachedReview;
   const lastReviewCostUsd = activeTab.lastReviewCostUsd;
 
@@ -149,7 +169,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   // --- Helpers ---
   const parseFileMarkers = useCallback((text: string) => {
     const fileMap: Record<string, string> = {};
-    const fileRegex = /### FILE: (.+)\n([\s\S]*?)(?=### FILE:|### Potential Issues|### Key Takeaways|$)/g;
+    const fileRegex = /### FILE: (.+)\n([\s\S]*?)(?=### FILE:|### Potential Issues|### Key Takeaways|### Context Impact|### Context Updates|$)/g;
     let match;
     while ((match = fileRegex.exec(text)) !== null) {
       fileMap[match[1].trim()] = match[2].trim();
@@ -174,19 +194,64 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     return annotationMap;
   }, []);
 
+  // Runs only when the user clicks the Interactive View button.
   const triggerA2UI = useCallback(async () => {
     const tabId = activeTabId;
     const currentExplanation = activeTab.explanation;
     if (!currentExplanation) return;
 
+    const run = (a2uiRunRef.current[tabId] ?? 0) + 1;
+    a2uiRunRef.current[tabId] = run;
     updateTab(tabId, { a2uiLoading: true, a2uiPayload: null, a2uiError: null });
     try {
       const payload = await tauriApi.convertToA2UI(currentExplanation);
+      if (a2uiRunRef.current[tabId] !== run) return;
       updateTab(tabId, { a2uiPayload: payload, a2uiLoading: false });
-    } catch {
-      updateTab(tabId, { a2uiError: 'A2UI conversion failed', a2uiLoading: false });
+    } catch (err) {
+      if (a2uiRunRef.current[tabId] !== run) return;
+      updateTab(tabId, { a2uiError: `A2UI conversion failed: ${String(err)}`, a2uiLoading: false });
     }
   }, [activeTabId, activeTab.explanation, updateTab]);
+
+  const triggerFocus = useCallback((force = false) => {
+    const tabId = activeTabId;
+    const { prData: pr, diff, explanation: reviewText } = activeTab;
+    if (!pr || !reviewText) return;
+
+    const run = (focusRunRef.current[tabId] ?? 0) + 1;
+    focusRunRef.current[tabId] = run;
+    updateTab(tabId, { focusLoading: true, focusError: null });
+
+    tauriApi.runFocus(pr, diff, reviewText, settings.focusModel, force)
+      .then((result) => {
+        if (focusRunRef.current[tabId] !== run) return;
+        updateTab(tabId, {
+          focusItems: result.items,
+          focusSkipped: result.skippedFiles,
+          focusLoading: false,
+          focusVisible: true,
+        });
+      })
+      .catch((err) => {
+        if (focusRunRef.current[tabId] !== run) return;
+        updateTab(tabId, { focusError: String(err), focusLoading: false });
+      });
+  }, [activeTabId, activeTab, settings.focusModel, updateTab]);
+
+  const toggleFocusVisible = useCallback(() => {
+    updateTab(activeTabId, { focusVisible: !activeTab.focusVisible });
+  }, [activeTabId, activeTab.focusVisible, updateTab]);
+
+  const jumpToFocus = useCallback((item: FocusItem) => {
+    updateTab(activeTabId, {
+      selectedFile: item.file,
+      focusTarget: { file: item.file, start: item.start },
+    });
+  }, [activeTabId, updateTab]);
+
+  const consumeFocusTarget = useCallback(() => {
+    updateTab(activeTabId, { focusTarget: null });
+  }, [activeTabId, updateTab]);
 
   // Load presets via Tauri (global, not per-tab)
   useEffect(() => {
@@ -217,10 +282,18 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       chatHistory: [],
       a2uiPayload: null,
       a2uiError: null,
+      focusItems: null,
+      focusSkipped: [],
+      focusLoading: false,
+      focusError: null,
+      focusTarget: null,
       isCachedReview: false,
       lastReviewCostUsd: null,
       sessionId: null,
     });
+    // A Focus call still running for the previous review must not land on this one.
+    focusRunRef.current[tabId] = (focusRunRef.current[tabId] ?? 0) + 1;
+    a2uiRunRef.current[tabId] = (a2uiRunRef.current[tabId] ?? 0) + 1;
 
     // Cleanup any previous worktree for this tab
     const prevWorktreePath = activeTab.worktreePath;
@@ -265,15 +338,6 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
             isCachedReview: true,
             loading: false,
           });
-
-          // Auto-trigger A2UI for cached reviews
-          updateTab(tabId, { a2uiLoading: true });
-          try {
-            const payload = await tauriApi.convertToA2UI(reviewText);
-            updateTab(tabId, { a2uiPayload: payload, a2uiLoading: false });
-          } catch {
-            updateTab(tabId, { a2uiError: 'A2UI conversion failed', a2uiLoading: false });
-          }
 
           return;
         }
@@ -388,17 +452,6 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
           // best-effort
         }
         updateTab(tabId, { worktreePath: null });
-      }
-
-      // 11. Auto-trigger A2UI
-      if (explanationText) {
-        updateTab(tabId, { a2uiLoading: true });
-        try {
-          const payload = await tauriApi.convertToA2UI(explanationText);
-          updateTab(tabId, { a2uiPayload: payload, a2uiLoading: false });
-        } catch {
-          updateTab(tabId, { a2uiError: 'A2UI conversion failed', a2uiLoading: false });
-        }
       }
 
       // 12. Notify review complete
@@ -577,6 +630,16 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
         a2uiPayload,
         a2uiLoading,
         a2uiError,
+        focusItems,
+        focusSkipped,
+        focusLoading,
+        focusError,
+        focusVisible,
+        focusTarget,
+        triggerFocus,
+        toggleFocusVisible,
+        jumpToFocus,
+        consumeFocusTarget,
         isCachedReview,
         lastReviewCostUsd,
         forceReReview,

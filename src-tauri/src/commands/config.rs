@@ -11,12 +11,23 @@ pub enum Provider {
     Codex,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ContextLink {
+    pub name: String,
+    pub path: String,
+    pub repos: Vec<String>,
+    #[serde(default)]
+    pub allow_updates: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub repos: HashMap<String, String>,
     #[serde(default)]
     pub defaults: ConfigDefaults,
+    #[serde(default)]
+    pub context_links: Vec<ContextLink>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,14 +38,23 @@ pub struct ConfigDefaults {
     pub model: String,
     #[serde(default = "default_preset")]
     pub preset: String,
+    #[serde(default = "default_focus_model")]
+    pub focus_model: String,
     #[serde(default = "default_notifications_enabled")]
     pub notifications_enabled: bool,
     #[serde(default = "default_notification_sound")]
     pub notification_sound: bool,
 }
 
+/// Haiku 5.5 on Bedrock, same ID style as the Sonnet default. The CLI alias `haiku` still means 4.5.
+pub const HAIKU_MODEL_ID: &str = "global.anthropic.claude-haiku-5-5";
+
 fn default_model() -> String {
     "global.anthropic.claude-sonnet-5-5".to_string()
+}
+
+fn default_focus_model() -> String {
+    "haiku".to_string()
 }
 
 fn default_preset() -> String {
@@ -55,6 +75,7 @@ impl Default for ConfigDefaults {
             provider: Provider::default(),
             model: default_model(),
             preset: default_preset(),
+            focus_model: default_focus_model(),
             notifications_enabled: default_notifications_enabled(),
             notification_sound: default_notification_sound(),
         }
@@ -66,6 +87,7 @@ impl Default for Config {
         Self {
             repos: HashMap::new(),
             defaults: ConfigDefaults::default(),
+            context_links: Vec::new(),
         }
     }
 }
@@ -146,5 +168,61 @@ mod tests {
         .expect("legacy configuration should deserialize");
 
         assert_eq!(config.defaults.provider, Provider::Claude);
+    }
+
+    #[test]
+    fn legacy_config_defaults_focus_model_to_haiku() {
+        let config: Config = serde_json::from_str(
+            r#"{
+                "repos": {},
+                "defaults": {
+                    "model": "claude-sonnet-4-6-20250514",
+                    "preset": "review",
+                    "notifications_enabled": true,
+                    "notification_sound": false
+                }
+            }"#,
+        )
+        .expect("legacy configuration should deserialize");
+
+        assert_eq!(config.defaults.focus_model, "haiku");
+        assert_eq!(Config::default().defaults.focus_model, "haiku");
+    }
+
+    #[test]
+    fn legacy_config_without_context_links_defaults_to_empty() {
+        let config: Config = serde_json::from_str(
+            r#"{
+                "repos": {},
+                "defaults": {
+                    "model": "claude-sonnet-4-6-20250514",
+                    "preset": "review",
+                    "notifications_enabled": true,
+                    "notification_sound": false
+                }
+            }"#,
+        )
+        .expect("legacy configuration should deserialize");
+
+        assert!(config.context_links.is_empty());
+    }
+
+    #[test]
+    fn context_links_round_trip() {
+        let mut config = Config::default();
+        config.context_links.push(super::ContextLink {
+            name: "Backend".to_string(),
+            path: "/docs/CONTEXT.md".to_string(),
+            repos: vec!["owner/repo".to_string()],
+            allow_updates: true,
+        });
+
+        let json = serde_json::to_string(&config).unwrap();
+        let parsed: Config = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(parsed.context_links, config.context_links);
+        assert_eq!(parsed.context_links[0].name, "Backend");
+        assert_eq!(parsed.context_links[0].repos, vec!["owner/repo".to_string()]);
+        assert!(parsed.context_links[0].allow_updates);
     }
 }

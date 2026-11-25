@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { useReview } from '../context/ReviewContext';
-import { PROVIDER_MODELS, ProviderId, useSettings } from '../hooks/useSettings';
+import { FOCUS_MODELS, PROVIDER_MODELS, ProviderId, useSettings } from '../hooks/useSettings';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from './ui/dialog';
 import { PresetManager } from './PresetManager';
+import { ContextDocsSettings } from './ContextDocsSettings';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-type SettingsTab = 'general' | 'presets' | 'notifications';
+type SettingsTab = 'general' | 'presets' | 'context' | 'notifications';
 
 const PROVIDERS: { id: ProviderId; label: string }[] = [
   { id: 'claude', label: 'Claude' },
@@ -62,6 +63,30 @@ function GeneralTab() {
               }`}
             >
               <div className={`text-[13px] font-semibold ${settings.model === m.id ? 'text-text-primary' : 'text-text-secondary'}`}>
+                {m.label}
+              </div>
+              <div className="text-[10px] text-text-muted mt-0.5">{m.subtitle}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="text-[11px] font-medium text-text-muted uppercase tracking-wider block mb-2">
+          Focus Model (Claude CLI)
+        </label>
+        <div className="flex gap-2">
+          {FOCUS_MODELS.map(m => (
+            <button
+              key={m.id}
+              onClick={() => updateSettings({ focusModel: m.id as 'haiku' | 'sonnet' | 'opus' })}
+              className={`flex-1 py-2.5 px-3 rounded-[var(--radius-sm)] text-center transition-all ${
+                settings.focusModel === m.id
+                  ? 'border-2 border-accent bg-accent-subtle'
+                  : 'border border-border hover:border-border/80'
+              }`}
+            >
+              <div className={`text-[13px] font-semibold ${settings.focusModel === m.id ? 'text-text-primary' : 'text-text-secondary'}`}>
                 {m.label}
               </div>
               <div className="text-[10px] text-text-muted mt-0.5">{m.subtitle}</div>
@@ -154,6 +179,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const tabs: { id: SettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
     { id: 'presets', label: 'Presets' },
+    { id: 'context', label: 'Context docs' },
     { id: 'notifications', label: 'Notifications' },
   ];
 
@@ -183,6 +209,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         <DialogBody className="flex-1 overflow-auto p-0">
           {activeTab === 'general' && <GeneralTab />}
           {activeTab === 'presets' && <PresetManager onClose={onClose} />}
+          {activeTab === 'context' && <ContextDocsSettings />}
           {activeTab === 'notifications' && <NotificationsTab />}
         </DialogBody>
       </DialogContent>

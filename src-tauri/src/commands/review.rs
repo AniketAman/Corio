@@ -27,7 +27,13 @@ Instead write one line: `+1 @author on path:line — <one short sentence on how 
     )
 }
 
-fn build_review_prompt(pr: &PRMetadata, diff: &str, preset: &Preset, repo_mode: bool) -> String {
+fn build_review_prompt(
+    pr: &PRMetadata,
+    diff: &str,
+    preset: &Preset,
+    repo_mode: bool,
+    context_block: &str,
+) -> String {
     let file_instructions = if preset.parse_file_markers {
         pr.files
             .iter()
@@ -76,9 +82,10 @@ fn build_review_prompt(pr: &PRMetadata, diff: &str, preset: &Preset, repo_mode: 
         .replace("{{repoToolHint}}", repo_tool_hint);
 
     format!(
-        "{}\n{}{}",
+        "{}\n{}{}{}",
         result,
         existing_comments_section(&pr.existing_comments),
+        context_block,
         crate::commands::presets::reviewer_discipline()
     )
 }
@@ -104,7 +111,30 @@ pub async fn start_review(
         .clone();
 
     let repo_mode = worktree_path.is_some();
-    let prompt = build_review_prompt(&pr, &diff, &preset, repo_mode);
+    // Context doc is optional: any config or doc failure means no context block.
+    let context_block = match crate::commands::config::load_config().await {
+        Ok(config) => {
+            let res = crate::commands::context_docs::resolve_context(
+                &config.context_links,
+                &pr.owner,
+                &pr.repo,
+            );
+            for w in &res.warnings {
+                eprintln!("context docs: {}", w);
+            }
+            match (&res.link, &res.doc) {
+                (Some(link), Some(doc)) => {
+                    crate::commands::context_docs::build_context_block(link, doc)
+                }
+                _ => String::new(),
+            }
+        }
+        Err(e) => {
+            eprintln!("context docs: could not load config: {}", e);
+            String::new()
+        }
+    };
+    let prompt = build_review_prompt(&pr, &diff, &preset, repo_mode, &context_block);
 
     let process = build_review_process(provider, &model, repo_mode);
 
@@ -253,10 +283,51 @@ pub async fn start_review(
 
 #[cfg(test)]
 mod tests {
+    use super::build_review_prompt;
     use crate::commands::config::Provider;
+    use crate::commands::github::PRMetadata;
+    use crate::commands::presets::{reviewer_discipline, Preset};
     use crate::commands::provider::{
         build_review_process, normalize_output_line, NormalizedOutput,
     };
+
+    fn sample_pr() -> PRMetadata {
+        serde_json::from_value(serde_json::json!({
+            "owner": "o", "repo": "r", "number": 1, "title": "T", "body": "B",
+            "author": "a", "baseRef": "main", "headRef": "f", "headSha": "abc",
+            "additions": 1, "deletions": 2, "files": []
+        }))
+        .unwrap()
+    }
+
+    fn sample_preset() -> Preset {
+        Preset {
+            id: "p".into(),
+            name: "p".into(),
+            description: "".into(),
+            template: "Review {{title}} by {{author}}\n{{diff}}".into(),
+            built_in: false,
+            parse_file_markers: false,
+        }
+    }
+
+    #[test]
+    fn prompt_with_empty_context_block_matches_previous_output() {
+        let pr = sample_pr();
+        let got = build_review_prompt(&pr, "DIFF", &sample_preset(), false, "");
+        let expected = format!("Review T by a\nDIFF\n{}", reviewer_discipline());
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn prompt_includes_context_block_before_discipline() {
+        let pr = sample_pr();
+        let block = "\n## Project Context\nXYZ-BLOCK\n";
+        let got = build_review_prompt(&pr, "DIFF", &sample_preset(), false, block);
+        let b = got.find("XYZ-BLOCK").expect("block present");
+        let d = got.find(&reviewer_discipline()).expect("discipline present");
+        assert!(b < d);
+    }
 
     #[test]
     fn codex_review_process_uses_json_model_and_stdin_prompt() {

@@ -43,15 +43,60 @@ export interface Preset {
   parseFileMarkers: boolean;
 }
 
+export interface ContextLink {
+  name: string;
+  path: string;
+  repos: string[];
+  allow_updates: boolean;
+}
+
+export interface ContextEdit {
+  section: string;
+  old: string;
+  new: string;
+}
+
+export interface ContextSections {
+  impact: string | null;
+  edits: ContextEdit[];
+  rest: string;
+}
+
+export interface EditResult {
+  section: string;
+  status: 'applied' | 'already_applied' | 'not_found' | 'ambiguous' | 'empty';
+}
+
+export interface ResolvedContextLink {
+  linkName: string | null;
+  allowUpdates: boolean;
+  warnings: string[];
+}
+
+export interface FocusItem {
+  file: string;
+  start: number;
+  end: number;
+  tier: 'high' | 'medium';
+  reason: string;
+}
+
+export interface FocusResult {
+  items: FocusItem[];
+  skippedFiles: string[];
+}
+
 export interface Config {
   repos: Record<string, string>;
   defaults: {
     provider?: 'claude' | 'codex';
     model: string;
     preset: string;
+    focus_model?: string;
     notifications_enabled: boolean;
     notification_sound: boolean;
   };
+  context_links?: ContextLink[];
 }
 
 export const tauriApi = {
@@ -72,6 +117,14 @@ export const tauriApi = {
     invoke<string | null>('get_repo_path', { owner, repo }),
   saveRepoPath: (owner: string, repo: string, path: string) =>
     invoke<void>('save_repo_path', { owner, repo, path }),
+
+  // Context docs
+  resolveContextLink: (owner: string, repo: string) =>
+    invoke<ResolvedContextLink>('resolve_context_link', { owner, repo }),
+  parseContextSections: (text: string) =>
+    invoke<ContextSections>('parse_context_sections_cmd', { text }),
+  applyContextEdits: (linkName: string, edits: ContextEdit[]) =>
+    invoke<EditResult[]>('apply_context_edits', { linkName, edits }),
 
   // Worktree
   createWorktree: (repoPath: string, repoName: string, prNumber: number, branch: string) =>
@@ -160,6 +213,15 @@ export const tauriApi = {
   // A2UI
   convertToA2UI: (reviewText: string) =>
     invoke<object[]>('convert_to_a2ui', { reviewText }),
+
+  // Focus
+  runFocus: (
+    pr: PRMetadata,
+    diff: string,
+    reviewText: string,
+    focusModel: string,
+    force: boolean
+  ) => invoke<FocusResult>('run_focus', { pr, diff, reviewText, focusModel, force }),
 
   // PR Review
   submitReview: (

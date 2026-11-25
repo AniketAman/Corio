@@ -194,6 +194,34 @@
   margin-top: 6px;
 }
 
+/* Focus: most important added lines (distinct from purple review annotations) */
+.focus-high {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-left: 3px solid #f59e0b !important;
+}
+
+.focus-medium {
+  background: rgba(56, 189, 248, 0.12) !important;
+  border-left: 3px solid #38bdf8 !important;
+}
+
+.focus-glyph-high,
+.focus-glyph-medium {
+  border-radius: 2px;
+  width: 8px !important;
+  height: 8px !important;
+  margin-left: 14px;
+  margin-top: 6px;
+}
+
+.focus-glyph-high {
+  background: #f59e0b;
+}
+
+.focus-glyph-medium {
+  background: #38bdf8;
+}
+
 @layer components {
   .prose-review {
     font-size: 14px;
