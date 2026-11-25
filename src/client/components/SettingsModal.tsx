@@ -102,7 +102,7 @@ function GeneralTab() {
         <select
           value={settings.defaultPresetId}
           onChange={e => updateSettings({ defaultPresetId: e.target.value })}
-          className="w-full h-9 px-3 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-accent appearance-none cursor-pointer"
+          className="w-full h-9 px-3 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-ring appearance-none cursor-pointer"
         >
           {presets.map(p => (
             <option key={p.id} value={p.id}>{p.name}</option>

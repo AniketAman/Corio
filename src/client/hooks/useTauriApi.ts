@@ -86,6 +86,46 @@ export interface FocusResult {
   skippedFiles: string[];
 }
 
+export interface OverviewLabel { name: string; color: string }
+export interface OverviewReview { author: string; state: string; submittedAt: string; body: string }
+export interface OverviewCheck { name: string; status: 'success' | 'failure' | 'pending' | 'skipped' | 'cancelled'; url: string }
+export interface OverviewCommit { sha: string; headline: string; author: string; date: string }
+export interface OverviewComment { author: string; body: string; createdAt: string }
+export interface OverviewInlineComment { author: string; path: string; line: number; body: string; createdAt: string }
+
+export interface PROverview {
+  state: string;
+  isDraft: boolean;
+  createdAt: string;
+  authorLogin: string;
+  labels: OverviewLabel[];
+  mergeable: string;
+  mergeStateStatus: string;
+  reviewDecision: string;
+  reviews: OverviewReview[];
+  checks: OverviewCheck[];
+  commits: OverviewCommit[];
+  commitsTruncated: boolean;
+  comments: OverviewComment[];
+  commentsTruncated: boolean;
+  inlineComments: OverviewInlineComment[];
+}
+
+export type InboxList = 'review-requested' | 'authored' | 'reviewed-by-me';
+
+export interface InboxPR {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  author: string;
+  updatedAt: string;
+  isDraft: boolean;
+  url: string;
+  labels: string[];
+  commentsCount: number;
+}
+
 export interface Config {
   repos: Record<string, string>;
   defaults: {
@@ -213,6 +253,13 @@ export const tauriApi = {
   // A2UI
   convertToA2UI: (reviewText: string) =>
     invoke<object[]>('convert_to_a2ui', { reviewText }),
+
+  // Inbox
+  searchInbox: (list: InboxList) => invoke<InboxPR[]>('search_inbox', { list }),
+
+  // PR overview (Summary tab)
+  fetchPROverview: (owner: string, repo: string, number: number) =>
+    invoke<PROverview>('fetch_pr_overview', { owner, repo, number }),
 
   // Focus
   runFocus: (

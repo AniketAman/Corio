@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { UnlistenFn } from '@tauri-apps/api/event';
-import { tauriApi, PRMetadata, Preset, FocusItem } from '../hooks/useTauriApi';
+import { tauriApi, PRMetadata, Preset, FocusItem, PROverview } from '../hooks/useTauriApi';
 import { RepoPathPicker } from '../components/RepoPathPicker';
 import { useTabs, ChatMessage, PendingComment, PendingReview } from './TabsContext';
 import { getFullModelId, useSettings } from '../hooks/useSettings';
@@ -42,6 +42,11 @@ interface ReviewContextType {
   a2uiPayload: object[] | null;
   a2uiLoading: boolean;
   a2uiError: string | null;
+  overview: PROverview | null;
+  overviewLoading: boolean;
+  overviewError: string | null;
+  centerView: 'summary' | 'changes';
+  setCenterView: (view: 'summary' | 'changes') => void;
   focusItems: FocusItem[] | null;
   focusSkipped: string[];
   focusLoading: boolean;
@@ -88,6 +93,8 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const focusRunRef = useRef<Record<string, number>>({});
   // Same for the Interactive View (A2UI) call.
   const a2uiRunRef = useRef<Record<string, number>>({});
+  // Same for the PR overview (Summary tab).
+  const overviewRunRef = useRef<Record<string, number>>({});
 
   // --- Derive state from activeTab ---
   const prData = activeTab.prData;
@@ -107,6 +114,10 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const a2uiPayload = activeTab.a2uiPayload;
   const a2uiLoading = activeTab.a2uiLoading;
   const a2uiError = activeTab.a2uiError;
+  const overview = activeTab.overview;
+  const overviewLoading = activeTab.overviewLoading;
+  const overviewError = activeTab.overviewError;
+  const centerView = activeTab.centerView;
   const focusItems = activeTab.focusItems;
   const focusSkipped = activeTab.focusSkipped;
   const focusLoading = activeTab.focusLoading;
@@ -130,7 +141,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   }, [activeTabId, updateTab]);
 
   const setSelectedFile = useCallback((file: string | null) => {
-    updateTab(activeTabId, { selectedFile: file });
+    updateTab(activeTabId, file ? { selectedFile: file, centerView: 'changes' } : { selectedFile: null });
   }, [activeTabId, updateTab]);
 
   const setMode = useCallback((m: 'repo' | 'standalone') => {
@@ -160,6 +171,10 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const setActivePresetId = useCallback((id: string) => {
     updateTab(activeTabId, { activePresetId: id });
     localStorage.setItem('code-reviewer:preset', id);
+  }, [activeTabId, updateTab]);
+
+  const setCenterView = useCallback((view: 'summary' | 'changes') => {
+    updateTab(activeTabId, { centerView: view });
   }, [activeTabId, updateTab]);
 
   const scrollToAnnotation = useCallback((file: string, line: number) => {
@@ -213,6 +228,22 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     }
   }, [activeTabId, activeTab.explanation, updateTab]);
 
+  // Fire and forget: the review never waits on this, and a failure never fails the review.
+  const loadOverview = useCallback((tabId: string, pr: PRMetadata) => {
+    const run = (overviewRunRef.current[tabId] ?? 0) + 1;
+    overviewRunRef.current[tabId] = run;
+    updateTab(tabId, { overviewLoading: true, overviewError: null });
+    tauriApi.fetchPROverview(pr.owner, pr.repo, pr.number)
+      .then((overview) => {
+        if (overviewRunRef.current[tabId] !== run) return;
+        updateTab(tabId, { overview, overviewLoading: false });
+      })
+      .catch((err) => {
+        if (overviewRunRef.current[tabId] !== run) return;
+        updateTab(tabId, { overviewError: String(err), overviewLoading: false });
+      });
+  }, [updateTab]);
+
   const triggerFocus = useCallback((force = false) => {
     const tabId = activeTabId;
     const { prData: pr, diff, explanation: reviewText } = activeTab;
@@ -245,6 +276,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const jumpToFocus = useCallback((item: FocusItem) => {
     updateTab(activeTabId, {
       selectedFile: item.file,
+      centerView: 'changes',
       focusTarget: { file: item.file, start: item.start },
     });
   }, [activeTabId, updateTab]);
@@ -282,6 +314,11 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       chatHistory: [],
       a2uiPayload: null,
       a2uiError: null,
+      overview: null,
+      overviewLoading: false,
+      overviewError: null,
+      centerView: 'summary',
+      selectedFile: null,
       focusItems: null,
       focusSkipped: [],
       focusLoading: false,
@@ -294,6 +331,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     // A Focus call still running for the previous review must not land on this one.
     focusRunRef.current[tabId] = (focusRunRef.current[tabId] ?? 0) + 1;
     a2uiRunRef.current[tabId] = (a2uiRunRef.current[tabId] ?? 0) + 1;
+    overviewRunRef.current[tabId] = (overviewRunRef.current[tabId] ?? 0) + 1;
 
     // Cleanup any previous worktree for this tab
     const prevWorktreePath = activeTab.worktreePath;
@@ -311,6 +349,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       // 1. Fetch PR metadata
       const pr = await tauriApi.fetchPRMetadata(url);
       updateTab(tabId, { prData: pr });
+      loadOverview(tabId, pr);
 
       // 2. Check cache (unless bypassed)
       if (!skipCacheRef.current) {
@@ -330,7 +369,12 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
           const parsedAnnotations = parseAnnotations(reviewText);
           const diff = await tauriApi.fetchPRDiff(pr.owner, pr.repo, pr.number);
 
+          // No review runs here, so no picker and no worktree (chat makes one when needed);
+          // but the badge must still say whether this repo is registered.
+          const cachedRepoPath = await tauriApi.getRepoPath(pr.owner, pr.repo).catch(() => null);
           updateTab(tabId, {
+            mode: cachedRepoPath ? 'repo' : 'standalone',
+            repoPath: cachedRepoPath,
             explanation: reviewText,
             fileExplanations: Object.keys(fileMap).length > 0 ? fileMap : {},
             diff,
@@ -365,9 +409,15 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
         try {
           worktreePath = await tauriApi.createWorktree(repoPath, pr.repo, pr.number, pr.headRef);
           updateTab(tabId, { worktreePath });
-        } catch {
-          // Worktree creation failed - proceed without it
+        } catch (err) {
+          // Worktree creation failed: the review runs without repo tools, so say so.
           worktreePath = null;
+          updateTab(tabId, { mode: 'standalone' });
+          toast({
+            title: 'Repo mode unavailable',
+            description: `Could not check out ${pr.headRef} in ${repoPath}; reviewing from the diff only. ${String(err).slice(0, 200)}`,
+            variant: 'warning',
+          });
         }
       } else {
         updateTab(tabId, { mode: 'standalone' });
@@ -484,7 +534,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     } finally {
       updateTab(tabId, { loading: false });
     }
-  }, [activeTabId, activeTab, settings, updateTab, parseFileMarkers, parseAnnotations]);
+  }, [activeTabId, activeTab, settings, updateTab, parseFileMarkers, parseAnnotations, loadOverview]);
 
   const forceReReview = useCallback(() => {
     const url = activeTab.prUrl;
@@ -630,6 +680,11 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
         a2uiPayload,
         a2uiLoading,
         a2uiError,
+        overview,
+        overviewLoading,
+        overviewError,
+        centerView,
+        setCenterView,
         focusItems,
         focusSkipped,
         focusLoading,

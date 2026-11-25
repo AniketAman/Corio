@@ -5,6 +5,8 @@ pub mod config;
 pub mod context_docs;
 pub mod focus;
 pub mod github;
+pub mod inbox;
+pub mod pr_overview;
 pub mod pr_review;
 pub mod presets;
 pub mod provider;

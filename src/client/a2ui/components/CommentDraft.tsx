@@ -45,7 +45,7 @@ export function CommentDraft({
         className={cn(
           'w-full min-h-[80px] font-mono text-xs bg-surface border border-border-subtle rounded-[var(--radius-sm)] p-2',
           'text-text-primary placeholder:text-text-muted resize-y',
-          'focus:outline-none focus:ring-2 focus:ring-accent'
+          'focus:outline-none focus:ring-2 focus:ring-ring'
         )}
         placeholder="Write your comment..."
       />
@@ -57,7 +57,7 @@ export function CommentDraft({
             'inline-flex items-center justify-center rounded-[var(--radius-sm)] text-xs font-medium transition-colors h-7 px-3 cursor-pointer',
             copied
               ? 'bg-success-muted text-success border border-success/30'
-              : 'bg-accent text-white hover:bg-accent-hover'
+              : 'bg-accent text-accent-foreground hover:bg-accent-hover'
           )}
         >
           {copied ? 'Copied!' : 'Copy as PR Comment'}

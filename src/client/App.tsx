@@ -4,7 +4,8 @@ import { TabsProvider, useTabs } from './context/TabsContext';
 import { TabBar } from './components/TabBar';
 import { EmptyTab } from './components/EmptyTab';
 import { FileTree } from './components/FileTree';
-import { DiffViewer } from './components/DiffViewer';
+import { CenterPane } from './components/CenterPane';
+import { ViewTabs } from './components/ViewTabs';
 import { ReviewPanelTabs } from './components/ReviewPanelTabs';
 import { StatusBar } from './components/StatusBar';
 import { ResizablePanel } from './components/ResizablePanel';
@@ -94,20 +95,28 @@ function MainLayout() {
         <EmptyTab />
       ) : (
         <div className="flex-1 flex overflow-hidden">
-          <ResizablePanel
-            defaultWidth={240}
-            minWidth={160}
-            maxWidth={500}
-            side="left"
-            collapsed={fileTreeCollapsed}
-            onCollapse={() => setFileTreeCollapsed(c => !c)}
-            label="Files"
-          >
-            <FileTree />
-          </ResizablePanel>
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <ViewTabs />
+            <div className="flex flex-1 overflow-hidden">
+              {/* The file list belongs to the diff: shown only on the Changes tab */}
+              {activeTab.centerView === 'changes' && (
+                <ResizablePanel
+                  defaultWidth={240}
+                  minWidth={160}
+                  maxWidth={500}
+                  side="left"
+                  collapsed={fileTreeCollapsed}
+                  onCollapse={() => setFileTreeCollapsed(c => !c)}
+                  label="Files"
+                >
+                  <FileTree />
+                </ResizablePanel>
+              )}
 
-          <div className="flex-1 bg-background overflow-hidden">
-            <DiffViewer />
+              <div className="flex-1 bg-background overflow-hidden">
+                <CenterPane />
+              </div>
+            </div>
           </div>
 
           <ResizablePanel

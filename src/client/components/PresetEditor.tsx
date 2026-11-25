@@ -48,7 +48,7 @@ export function PresetEditor({ preset, onSave, onCancel }: PresetEditorProps) {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-1.5 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+              className="w-full px-3 py-1.5 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
           <div className="flex-1">
@@ -57,7 +57,7 @@ export function PresetEditor({ preset, onSave, onCancel }: PresetEditorProps) {
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3 py-1.5 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+              className="w-full px-3 py-1.5 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
         </div>
