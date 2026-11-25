@@ -3,6 +3,7 @@ pub mod cache;
 pub mod chat;
 pub mod config;
 pub mod context_docs;
+pub mod focus;
 pub mod github;
 pub mod pr_review;
 pub mod presets;

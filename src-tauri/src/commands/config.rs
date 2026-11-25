@@ -38,14 +38,23 @@ pub struct ConfigDefaults {
     pub model: String,
     #[serde(default = "default_preset")]
     pub preset: String,
+    #[serde(default = "default_focus_model")]
+    pub focus_model: String,
     #[serde(default = "default_notifications_enabled")]
     pub notifications_enabled: bool,
     #[serde(default = "default_notification_sound")]
     pub notification_sound: bool,
 }
 
+/// Haiku 5.5 on Bedrock, same ID style as the Sonnet default. The CLI alias `haiku` still means 4.5.
+pub const HAIKU_MODEL_ID: &str = "global.anthropic.claude-haiku-5-5";
+
 fn default_model() -> String {
     "global.anthropic.claude-sonnet-5-5".to_string()
+}
+
+fn default_focus_model() -> String {
+    "haiku".to_string()
 }
 
 fn default_preset() -> String {
@@ -66,6 +75,7 @@ impl Default for ConfigDefaults {
             provider: Provider::default(),
             model: default_model(),
             preset: default_preset(),
+            focus_model: default_focus_model(),
             notifications_enabled: default_notifications_enabled(),
             notification_sound: default_notification_sound(),
         }
@@ -158,6 +168,25 @@ mod tests {
         .expect("legacy configuration should deserialize");
 
         assert_eq!(config.defaults.provider, Provider::Claude);
+    }
+
+    #[test]
+    fn legacy_config_defaults_focus_model_to_haiku() {
+        let config: Config = serde_json::from_str(
+            r#"{
+                "repos": {},
+                "defaults": {
+                    "model": "claude-sonnet-4-6-20250514",
+                    "preset": "review",
+                    "notifications_enabled": true,
+                    "notification_sound": false
+                }
+            }"#,
+        )
+        .expect("legacy configuration should deserialize");
+
+        assert_eq!(config.defaults.focus_model, "haiku");
+        assert_eq!(Config::default().defaults.focus_model, "haiku");
     }
 
     #[test]

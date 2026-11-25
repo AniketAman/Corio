@@ -73,12 +73,26 @@ export interface ResolvedContextLink {
   warnings: string[];
 }
 
+export interface FocusItem {
+  file: string;
+  start: number;
+  end: number;
+  tier: 'high' | 'medium';
+  reason: string;
+}
+
+export interface FocusResult {
+  items: FocusItem[];
+  skippedFiles: string[];
+}
+
 export interface Config {
   repos: Record<string, string>;
   defaults: {
     provider?: 'claude' | 'codex';
     model: string;
     preset: string;
+    focus_model?: string;
     notifications_enabled: boolean;
     notification_sound: boolean;
   };
@@ -199,6 +213,15 @@ export const tauriApi = {
   // A2UI
   convertToA2UI: (reviewText: string) =>
     invoke<object[]>('convert_to_a2ui', { reviewText }),
+
+  // Focus
+  runFocus: (
+    pr: PRMetadata,
+    diff: string,
+    reviewText: string,
+    focusModel: string,
+    force: boolean
+  ) => invoke<FocusResult>('run_focus', { pr, diff, reviewText, focusModel, force }),
 
   // PR Review
   submitReview: (

@@ -48,6 +48,10 @@ _Avoid_: Knowledge file, notes
 One proposed exact-text change to a context doc, applied only when checked.
 _Avoid_: Doc patch, suggestion
 
+**Focus**:
+An after-review call that picks the most important added line ranges of a PR (the real implementation, not declarations or boilerplate) and shows them as highlights in the diff.
+_Avoid_: Highlights, key lines
+
 ## Relationships
 
 - A **Preset** produces exactly one prompt for Claude per review

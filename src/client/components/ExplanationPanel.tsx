@@ -7,12 +7,14 @@ import { ExplainPresetView } from './review/ExplainPresetView';
 import { SecurityPresetView } from './review/SecurityPresetView';
 import { ContextDocPanel, useContextDoc } from './ContextDocPanel';
 import { A2UIView } from './A2UIView';
+import { FocusPanel } from './FocusPanel';
+import { CollapsiblePanel } from './CollapsiblePanel';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from './ui/collapsible';
 import { Button } from './ui/button';
 import ReactMarkdown from 'react-markdown';
 
 export function ExplanationPanel() {
-  const { explanation: rawExplanation, fileExplanations, selectedFile, loading, activePresetId, highlightedAnnotation, a2uiPayload, a2uiLoading } = useReview();
+  const { explanation: rawExplanation, fileExplanations, selectedFile, loading, activePresetId, highlightedAnnotation, a2uiPayload, a2uiLoading, a2uiError, triggerA2UI } = useReview();
   const contextDoc = useContextDoc();
   const explanation = contextDoc.link?.linkName && contextDoc.sections ? contextDoc.sections.rest : rawExplanation;
   const [viewMode, setViewMode] = useState<'file' | 'full'>('file');
@@ -99,18 +101,35 @@ export function ExplanationPanel() {
           </div>
         )}
 
-        {/* A2UI interactive view */}
-        {(a2uiPayload || a2uiLoading) && a2uiActive && (
-          <A2UIView onSwitchToClassic={() => setA2uiActive(false)} />
+        {/* A2UI interactive view (generated on click) */}
+        {((explanation && !loading) || a2uiPayload || a2uiLoading || a2uiError) && (
+          <CollapsiblePanel title="Interactive View">
+            {(a2uiPayload || a2uiLoading || a2uiError) && a2uiActive && (
+              <A2UIView onSwitchToClassic={() => setA2uiActive(false)} />
+            )}
+            {a2uiPayload && !a2uiActive && (
+              <button
+                onClick={() => setA2uiActive(true)}
+                className="mb-3 text-[12px] text-accent hover:text-accent-hover bg-transparent border border-accent/30 rounded-[var(--radius-sm)] px-3 py-1 cursor-pointer transition-colors"
+              >
+                ✦ Switch to Interactive View
+              </button>
+            )}
+            {explanation && !loading && !a2uiPayload && !a2uiLoading && (!a2uiError || !a2uiActive) && (
+              <button
+                onClick={() => {
+                  setA2uiActive(true);
+                  triggerA2UI();
+                }}
+                className="mb-3 text-[12px] text-accent hover:text-accent-hover bg-transparent border border-accent/30 rounded-[var(--radius-sm)] px-3 py-1 cursor-pointer transition-colors"
+              >
+                ✦ Generate Interactive View
+              </button>
+            )}
+          </CollapsiblePanel>
         )}
-        {a2uiPayload && !a2uiActive && (
-          <button
-            onClick={() => setA2uiActive(true)}
-            className="mb-3 text-[12px] text-accent hover:text-accent-hover bg-transparent border border-accent/30 rounded-[var(--radius-sm)] px-3 py-1 cursor-pointer transition-colors"
-          >
-            ✦ Switch to Interactive View
-          </button>
-        )}
+
+        <FocusPanel />
 
         <ContextDocPanel {...contextDoc} />
 

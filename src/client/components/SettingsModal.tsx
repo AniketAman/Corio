@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useReview } from '../context/ReviewContext';
-import { PROVIDER_MODELS, ProviderId, useSettings } from '../hooks/useSettings';
+import { FOCUS_MODELS, PROVIDER_MODELS, ProviderId, useSettings } from '../hooks/useSettings';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from './ui/dialog';
 import { PresetManager } from './PresetManager';
 import { ContextDocsSettings } from './ContextDocsSettings';
@@ -63,6 +63,30 @@ function GeneralTab() {
               }`}
             >
               <div className={`text-[13px] font-semibold ${settings.model === m.id ? 'text-text-primary' : 'text-text-secondary'}`}>
+                {m.label}
+              </div>
+              <div className="text-[10px] text-text-muted mt-0.5">{m.subtitle}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="text-[11px] font-medium text-text-muted uppercase tracking-wider block mb-2">
+          Focus Model (Claude CLI)
+        </label>
+        <div className="flex gap-2">
+          {FOCUS_MODELS.map(m => (
+            <button
+              key={m.id}
+              onClick={() => updateSettings({ focusModel: m.id as 'haiku' | 'sonnet' | 'opus' })}
+              className={`flex-1 py-2.5 px-3 rounded-[var(--radius-sm)] text-center transition-all ${
+                settings.focusModel === m.id
+                  ? 'border-2 border-accent bg-accent-subtle'
+                  : 'border border-border hover:border-border/80'
+              }`}
+            >
+              <div className={`text-[13px] font-semibold ${settings.focusModel === m.id ? 'text-text-primary' : 'text-text-secondary'}`}>
                 {m.label}
               </div>
               <div className="text-[10px] text-text-muted mt-0.5">{m.subtitle}</div>

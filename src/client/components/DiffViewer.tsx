@@ -9,16 +9,19 @@ import { DiffCommentWidget } from './DiffCommentWidget';
 import { useToast } from './ToastProvider';
 
 export function DiffViewer() {
-  const { prData, selectedFile, annotations, diffLines, scrollToAnnotation, addPendingComment, pendingReview } = useReview();
+  const { prData, selectedFile, annotations, diffLines, scrollToAnnotation, addPendingComment, pendingReview, focusItems, focusVisible, focusTarget, consumeFocusTarget } = useReview();
   const { toast } = useToast();
   const { resolved } = useTheme();
   const [original, setOriginal] = useState('');
   const [modified, setModified] = useState('');
   const [language, setLanguage] = useState('plaintext');
+  // File whose content `original`/`modified` hold. Differs from selectedFile while a fetch is running.
+  const [loadedFile, setLoadedFile] = useState<string | null>(null);
 
   const editorRef = useRef<editor.IStandaloneDiffEditor | null>(null);
   const decorationsRef = useRef<editor.IEditorDecorationsCollection | null>(null);
   const pendingDecorationsRef = useRef<editor.IEditorDecorationsCollection | null>(null);
+  const focusDecorationsRef = useRef<editor.IEditorDecorationsCollection | null>(null);
   const widgetRef = useRef<editor.IContentWidget | null>(null);
   const widgetContainerRef = useRef<HTMLDivElement | null>(null);
   const widgetRootRef = useRef<ReturnType<typeof createRoot> | null>(null);
@@ -113,6 +116,7 @@ export function DiffViewer() {
     if (!prData || !selectedFile) {
       setOriginal('');
       setModified('');
+      setLoadedFile(null);
       return;
     }
 
@@ -136,6 +140,7 @@ export function DiffViewer() {
 
         setOriginal(baseContent || '');
         setModified(headContent || '');
+        setLoadedFile(selectedFile);
 
         const ext = selectedFile.split('.').pop()?.toLowerCase() || '';
         const langMap: Record<string, string> = {
@@ -239,6 +244,41 @@ export function DiffViewer() {
 
     pendingDecorationsRef.current = modifiedEditor.createDecorationsCollection(decorations);
   }, [selectedFile, pendingReview.comments]);
+
+  // Focus highlights: most important added lines, two tiers
+  useEffect(() => {
+    if (!editorRef.current || !selectedFile) return;
+
+    const modifiedEditor = editorRef.current.getModifiedEditor();
+    focusDecorationsRef.current?.clear();
+    if (loadedFile !== selectedFile) return;
+
+    if (!focusVisible || !focusItems) return;
+    const items = focusItems.filter((item) => item.file === selectedFile);
+    if (items.length === 0) return;
+
+    const colors = { high: '#f59e0b', medium: '#38bdf8' } as const;
+    const labels = { high: 'High', medium: 'Medium' } as const;
+    const decorations: editor.IModelDeltaDecoration[] = items.map((item) => ({
+      range: { startLineNumber: item.start, startColumn: 1, endLineNumber: item.end, endColumn: 1 },
+      options: {
+        isWholeLine: true,
+        className: `focus-${item.tier}`,
+        glyphMarginClassName: `focus-glyph-${item.tier}`,
+        glyphMarginHoverMessage: { value: `**Focus (${labels[item.tier]})** — ${item.reason}` },
+        overviewRuler: { color: colors[item.tier], position: 1 },
+      },
+    }));
+
+    focusDecorationsRef.current = modifiedEditor.createDecorationsCollection(decorations);
+  }, [selectedFile, loadedFile, focusItems, focusVisible, modified]);
+
+  // Jump to a Focus item picked in the panel (waits until the file content is loaded)
+  useEffect(() => {
+    if (!editorRef.current || !focusTarget || focusTarget.file !== selectedFile || loadedFile !== selectedFile || !modified) return;
+    editorRef.current.getModifiedEditor().revealLineInCenter(focusTarget.start);
+    consumeFocusTarget();
+  }, [focusTarget, selectedFile, loadedFile, modified, consumeFocusTarget]);
 
   // Cleanup widget when file changes
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
-import { PRMetadata, tauriApi } from '../hooks/useTauriApi';
+import { FocusItem, PRMetadata, tauriApi } from '../hooks/useTauriApi';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -39,6 +39,12 @@ export interface TabState {
   a2uiPayload: object[] | null;
   a2uiLoading: boolean;
   a2uiError: string | null;
+  focusItems: FocusItem[] | null;
+  focusSkipped: string[];
+  focusLoading: boolean;
+  focusError: string | null;
+  focusVisible: boolean;
+  focusTarget: { file: string; start: number } | null;
   isCachedReview: boolean;
   lastReviewCostUsd: number | null;
   worktreePath: string | null;
@@ -81,6 +87,12 @@ const createDefaultTabState = (id: string, prUrl?: string): TabState => {
     a2uiPayload: null,
     a2uiLoading: false,
     a2uiError: null,
+    focusItems: null,
+    focusSkipped: [],
+    focusLoading: false,
+    focusError: null,
+    focusVisible: true,
+    focusTarget: null,
     isCachedReview: false,
     lastReviewCostUsd: null,
     worktreePath: null,
