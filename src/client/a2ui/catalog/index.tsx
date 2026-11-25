@@ -139,7 +139,7 @@ const ButtonRenderer: ComponentRenderer = ({ component, onAction }) => {
     };
 
   const variantClasses: Record<string, string> = {
-    default: 'bg-accent text-white hover:bg-accent-hover',
+    default: 'bg-accent text-accent-foreground hover:bg-accent-hover',
     secondary:
       'bg-surface-elevated text-text-secondary border border-border hover:bg-surface-hover hover:text-text-primary',
     ghost: 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
@@ -290,7 +290,7 @@ const TextFieldRenderer: ComponentRenderer = ({ component, onAction }) => {
             },
           })
         }
-        className="w-full h-9 px-3 text-sm bg-surface border border-border rounded-[var(--radius-sm)] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent"
+        className="w-full h-9 px-3 text-sm bg-surface border border-border rounded-[var(--radius-sm)] text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-ring"
       />
     </div>
   );

@@ -74,7 +74,7 @@ export function ExplanationPanel() {
               onClick={() => setViewMode('file')}
               className={`px-3 py-1 text-xs rounded-[var(--radius-sm)] border-none cursor-pointer transition-colors ${
                 viewMode === 'file'
-                  ? 'bg-accent text-white'
+                  ? 'bg-accent text-accent-foreground'
                   : 'bg-surface-elevated text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -84,7 +84,7 @@ export function ExplanationPanel() {
               onClick={() => setViewMode('full')}
               className={`px-3 py-1 text-xs rounded-[var(--radius-sm)] border-none cursor-pointer transition-colors ${
                 viewMode === 'full'
-                  ? 'bg-accent text-white'
+                  ? 'bg-accent text-accent-foreground'
                   : 'bg-surface-elevated text-text-secondary hover:text-text-primary'
               }`}
             >

@@ -30,7 +30,7 @@ export function PRInput() {
           value={prUrl}
           onChange={(e) => setPrUrl(e.target.value)}
           placeholder="Enter PR URL or org/repo#123"
-          className="flex-1 h-9 px-3 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent transition-all"
+          className="flex-1 h-9 px-3 bg-surface-elevated text-text-primary border border-border rounded-[var(--radius-sm)] text-sm placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-ring focus:border-accent transition-all"
           onKeyDown={(e) => e.key === 'Enter' && handleReview()}
         />
 

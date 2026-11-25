@@ -1,4 +1,4 @@
-import { DiffEditor, DiffOnMount } from '@monaco-editor/react';
+import { DiffEditor, DiffOnMount, BeforeMount } from '@monaco-editor/react';
 import { useReview } from '../context/ReviewContext';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useTheme } from '../hooks/useTheme';
@@ -7,6 +7,21 @@ import type { editor } from 'monaco-editor';
 import { createRoot } from 'react-dom/client';
 import { DiffCommentWidget } from './DiffCommentWidget';
 import { useToast } from './ToastProvider';
+
+// Dark editor colours match the app background (Paradev neutral theme, oklch(0.178 0 0) = #111111).
+const APP_DARK = 'app-dark';
+const defineAppTheme: BeforeMount = (monaco) => {
+  monaco.editor.defineTheme(APP_DARK, {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [],
+    colors: {
+      'editor.background': '#111111',
+      'editorGutter.background': '#111111',
+      'diffEditor.border': '#262626',
+    },
+  });
+};
 
 export function DiffViewer() {
   const { prData, selectedFile, annotations, diffLines, scrollToAnnotation, addPendingComment, pendingReview, focusItems, focusVisible, focusTarget, consumeFocusTarget } = useReview();
@@ -17,6 +32,8 @@ export function DiffViewer() {
   const [language, setLanguage] = useState('plaintext');
   // File whose content `original`/`modified` hold. Differs from selectedFile while a fetch is running.
   const [loadedFile, setLoadedFile] = useState<string | null>(null);
+  // The editor mounts after first render; effects that decorate it re-run once it is ready.
+  const [editorReady, setEditorReady] = useState(false);
 
   const editorRef = useRef<editor.IStandaloneDiffEditor | null>(null);
   const decorationsRef = useRef<editor.IEditorDecorationsCollection | null>(null);
@@ -33,7 +50,7 @@ export function DiffViewer() {
       return `Consider reviewing this line as it was referenced in the AI analysis.`;
     }
     return undefined;
-  }, [selectedFile, annotations]);
+  }, [selectedFile, annotations, editorReady]);
 
   const removeWidget = useCallback(() => {
     if (widgetRef.current && editorRef.current) {
@@ -164,6 +181,7 @@ export function DiffViewer() {
 
   const handleMount: DiffOnMount = (editor) => {
     editorRef.current = editor;
+    setEditorReady(true);
 
     const modifiedEditor = editor.getModifiedEditor();
     modifiedEditor.onMouseDown((e) => {
@@ -243,7 +261,7 @@ export function DiffViewer() {
     }));
 
     pendingDecorationsRef.current = modifiedEditor.createDecorationsCollection(decorations);
-  }, [selectedFile, pendingReview.comments]);
+  }, [selectedFile, pendingReview.comments, editorReady]);
 
   // Focus highlights: most important added lines, two tiers
   useEffect(() => {
@@ -271,14 +289,14 @@ export function DiffViewer() {
     }));
 
     focusDecorationsRef.current = modifiedEditor.createDecorationsCollection(decorations);
-  }, [selectedFile, loadedFile, focusItems, focusVisible, modified]);
+  }, [selectedFile, loadedFile, focusItems, focusVisible, modified, editorReady]);
 
   // Jump to a Focus item picked in the panel (waits until the file content is loaded)
   useEffect(() => {
     if (!editorRef.current || !focusTarget || focusTarget.file !== selectedFile || loadedFile !== selectedFile || !modified) return;
     editorRef.current.getModifiedEditor().revealLineInCenter(focusTarget.start);
     consumeFocusTarget();
-  }, [focusTarget, selectedFile, loadedFile, modified, consumeFocusTarget]);
+  }, [focusTarget, selectedFile, loadedFile, modified, editorReady, consumeFocusTarget]);
 
   // Cleanup widget when file changes
   useEffect(() => {
@@ -301,7 +319,8 @@ export function DiffViewer() {
       original={original}
       modified={modified}
       language={language}
-      theme={resolved === 'light' ? 'vs' : 'vs-dark'}
+      theme={resolved === 'light' ? 'vs' : APP_DARK}
+      beforeMount={defineAppTheme}
       onMount={handleMount}
       options={{
         readOnly: true,

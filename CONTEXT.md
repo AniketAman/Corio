@@ -52,6 +52,18 @@ _Avoid_: Doc patch, suggestion
 An after-review call that picks the most important added line ranges of a PR (the real implementation, not declarations or boilerplate) and shows them as highlights in the diff.
 _Avoid_: Highlights, key lines
 
+**Summary**:
+The default centre view of a PR: header, info rail (merge status, reviews, checks), description and activity timeline. Shown while the AI review runs.
+_Avoid_: Overview page, description tab
+
+**Changes**:
+The centre view that holds the diff viewer. Picking a file switches to it.
+_Avoid_: Diff tab, code tab
+
+**Inbox**:
+The list on the empty tab of PRs that wait on the user (needs my review, authored by me, reviewed by me). One click starts a review.
+_Avoid_: Queue, dashboard, PR list
+
 ## Relationships
 
 - A **Preset** produces exactly one prompt for Claude per review

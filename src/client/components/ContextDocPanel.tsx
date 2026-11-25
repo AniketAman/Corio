@@ -172,7 +172,7 @@ export function ContextDocPanel({ link, sections }: ContextDocState) {
           <button
             onClick={apply}
             disabled={applying || selected.length === 0}
-            className="mt-2 px-3 py-1 text-xs rounded-[var(--radius-sm)] border-none bg-accent text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="mt-2 px-3 py-1 text-xs rounded-[var(--radius-sm)] border-none bg-accent text-accent-foreground cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Apply {selected.length} selected to the context doc
           </button>

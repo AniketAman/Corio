@@ -6,7 +6,7 @@ const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 const LABEL_CLASS = 'text-[11px] font-medium text-text-muted uppercase tracking-wider block mb-2';
 const INPUT_CLASS =
-  'w-full h-9 px-3 bg-surface text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-accent';
+  'w-full h-9 px-3 bg-surface text-text-primary border border-border rounded-[var(--radius-sm)] text-sm focus:outline-none focus:ring-2 focus:ring-ring';
 
 function isComplete(link: ContextLink): boolean {
   return link.name.trim() !== '' && link.path.trim() !== '';

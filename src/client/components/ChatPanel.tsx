@@ -39,19 +39,19 @@ function ChatBubble({
       <div
         className={`max-w-[88%] px-3 py-2 rounded-[var(--radius)] shadow-sm ${
           isUser
-            ? 'bg-accent text-white rounded-br-sm'
+            ? 'bg-accent text-accent-foreground rounded-br-sm'
             : 'bg-surface-elevated border border-border border-l-2 border-l-accent rounded-bl-sm'
         } ${streaming ? 'opacity-90' : ''}`}
       >
         <div
           className={`text-[10px] uppercase tracking-wider mb-1 font-semibold flex items-center gap-1.5 ${
-            isUser ? 'text-white/70' : 'text-accent'
+            isUser ? 'text-accent-foreground/70' : 'text-accent'
           }`}
         >
           {isUser ? 'You' : 'Assistant'}
           {streaming && <span className="w-1 h-1 rounded-full bg-accent animate-pulse" />}
         </div>
-        <div className={`text-[13px] leading-relaxed ${isUser ? 'text-white' : 'text-text-secondary prose-review'}`}>
+        <div className={`text-[13px] leading-relaxed ${isUser ? 'text-accent-foreground' : 'text-text-secondary prose-review'}`}>
           {children}
         </div>
       </div>

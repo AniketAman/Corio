@@ -106,14 +106,14 @@ export function ReviewActionsPanel() {
                 <textarea
                   value={editingBody}
                   onChange={(e) => setEditingBody(e.target.value)}
-                  className="w-full bg-surface border border-border rounded-[var(--radius-sm)] p-2 text-text-primary text-sm resize-none focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="w-full bg-surface border border-border rounded-[var(--radius-sm)] p-2 text-text-primary text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
                   rows={4}
                   autoFocus
                 />
                 <div className="flex gap-2">
                   <button
                     onClick={handleSaveEdit}
-                    className="px-3 py-1 text-xs bg-accent text-white rounded-[var(--radius-sm)] hover:bg-accent-hover transition-colors"
+                    className="px-3 py-1 text-xs bg-accent text-accent-foreground rounded-[var(--radius-sm)] hover:bg-accent-hover transition-colors"
                   >
                     Save
                   </button>
@@ -166,14 +166,14 @@ export function ReviewActionsPanel() {
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
               placeholder="Write a general PR comment..."
-              className="w-full bg-surface border border-border rounded-[var(--radius-sm)] p-2 text-text-primary text-sm resize-none focus:outline-none focus:ring-2 focus:ring-accent"
+              className="w-full bg-surface border border-border rounded-[var(--radius-sm)] p-2 text-text-primary text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
               rows={4}
               autoFocus
             />
             <div className="flex gap-2">
               <button
                 onClick={handleAddComment}
-                className="px-3 py-1 text-xs bg-accent text-white rounded-[var(--radius-sm)] hover:bg-accent-hover transition-colors"
+                className="px-3 py-1 text-xs bg-accent text-accent-foreground rounded-[var(--radius-sm)] hover:bg-accent-hover transition-colors"
               >
                 Add
               </button>
@@ -220,7 +220,7 @@ export function ReviewActionsPanel() {
               onClick={() => setVerdict('COMMENT')}
               className={`flex-1 py-2 px-3 text-sm rounded-[var(--radius)] transition-all ${
                 verdict === 'COMMENT'
-                  ? 'bg-accent-muted text-accent ring-2 ring-accent font-medium'
+                  ? 'bg-accent-muted text-accent ring-2 ring-ring font-medium'
                   : 'bg-surface-elevated text-text-secondary hover:bg-surface-hover'
               }`}
             >
@@ -233,7 +233,7 @@ export function ReviewActionsPanel() {
             value={summaryBody}
             onChange={(e) => setSummaryBody(e.target.value)}
             placeholder="Review summary (optional)..."
-            className="w-full bg-surface-elevated border border-border-subtle rounded-[var(--radius-sm)] p-2 text-text-primary text-sm resize-none focus:outline-none focus:ring-2 focus:ring-accent"
+            className="w-full bg-surface-elevated border border-border-subtle rounded-[var(--radius-sm)] p-2 text-text-primary text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
             rows={2}
           />
 
@@ -248,7 +248,7 @@ export function ReviewActionsPanel() {
           <button
             onClick={handleSubmit}
             disabled={!canSubmit || reviewSubmitting}
-            className="w-full py-2 text-sm font-medium bg-accent text-white rounded-[var(--radius)] hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-2 text-sm font-medium bg-accent text-accent-foreground rounded-[var(--radius)] hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {reviewSubmitting ? 'Submitting...' : 'Submit Review'}
           </button>
