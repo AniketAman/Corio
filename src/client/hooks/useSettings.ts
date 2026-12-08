@@ -41,7 +41,7 @@ export interface Settings {
 }
 
 const MODEL_TO_FULL: Record<ModelId, string> = {
-  opus: 'claude-opus-4-6-20250925',
+  opus: 'global.anthropic.claude-opus-5-5',
   sonnet: 'global.anthropic.claude-sonnet-5-5',
   haiku: 'global.anthropic.claude-haiku-5-5',
   'gpt-5.6-luna': 'openai.gpt-5.6-luna',
@@ -53,6 +53,8 @@ const FULL_TO_MODEL: Record<string, ModelId> = {
   ...Object.fromEntries(Object.entries(MODEL_TO_FULL).map(([k, v]) => [v, k as ModelId])),
   // Saved by older versions that pinned Haiku 4.5.
   'claude-haiku-4-5-20251001': 'haiku',
+  // Saved by older versions that pinned Opus 4.6.
+  'claude-opus-4-6-20250925': 'opus',
 };
 
 export function getFullModelId(model: ModelId): string {
